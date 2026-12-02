@@ -1,0 +1,67 @@
+# Installation (Windows, PowerShell)
+
+## Prerequisites
+
+- Python 3.13 (3.11 or newer should also work)
+- Git
+- Ollama (https://ollama.com/download), with the model: ollama pull llama3.2:3b
+- Node.js and Docker are needed only in later modules
+
+## 1. Get the code
+
+    Set-Location C:\projects\opspilot-ai
+
+## 2. Create and activate the virtual environment (first time only)
+
+    python -m venv .venv
+    .\.venv\Scripts\Activate.ps1
+
+If PowerShell blocks scripts:
+
+    Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
+
+## 3. Install dependencies
+
+    Set-Location backend
+    python -m pip install --upgrade pip
+    python -m pip install -r requirements-dev.txt
+
+Verify that Python comes from the virtual environment:
+
+    python -c "import sys; print(sys.executable)"
+
+The path must contain opspilot-ai\.venv. Exact versions that worked are
+recorded in backend\requirements-lock.txt.
+
+## 4. Configure
+
+    Copy-Item .env.example .env
+
+Edit .env if needed. Never commit .env. Defaults work with local Ollama.
+
+## 5. Run the tests
+
+    python -m pytest -v
+
+## 6. Run the server
+
+    python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+
+Wait for "Application startup complete." and keep that window open.
+Open http://127.0.0.1:8000/docs or call the API from a second window.
+
+## 7. Terminal chat (optional)
+
+    python -m app.agent.cli
+
+## Troubleshooting
+
+- "No module named uvicorn" (or any package): you are probably not using the
+  virtual environment. Check sys.executable (step 3), then re-run the install.
+- Never overwrite $env:Path in a session where the venv is active. It removes
+  the venv from PATH while the (.venv) prompt still shows. Open a new window.
+- Run pytest from the backend folder, not the project root.
+- "ollama is not recognized": open a new terminal; if still failing, add
+  %LOCALAPPDATA%\Programs\Ollama to your user PATH.
+- Health calls fail right after start: the server needs several seconds to load.
+- Chat is slow: a CPU-only 3B model can take 10 to 40 seconds per answer.
