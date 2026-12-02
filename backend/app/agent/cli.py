@@ -6,27 +6,15 @@ Run from the backend folder:  python -m app.agent.cli
 import logging
 import uuid
 
-from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
-from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import MemorySaver
 
 from app.agent.graph import build_agent_graph
+from app.agent.runner import run_agent_turn
 from app.core.config import get_settings
 from app.core.exceptions import AgentExecutionError, LLMConfigurationError
 from app.llm.factory import create_chat_model
 from app.llm.health import check_ollama
 from app.tools.read_only import get_read_only_tools
-
-
-def tools_used_this_turn(messages: list[BaseMessage]) -> list[str]:
-    """Return names of tools that ran since the last user message."""
-    used: list[str] = []
-    for message in reversed(messages):
-        if isinstance(message, HumanMessage):
-            break
-        if isinstance(message, ToolMessage) and message.name:
-            used.append(message.name)
-    return list(reversed(used))
 
 
 def main() -> None:
@@ -50,7 +38,7 @@ def main() -> None:
         return
 
     graph = build_agent_graph(model, checkpointer=MemorySaver(), tools=get_read_only_tools())
-    config: RunnableConfig = {"configurable": {"thread_id": str(uuid.uuid4())}}
+    thread_id = str(uuid.uuid4())
 
     print("OpsPilot AI chat. Type 'exit' to quit.")
     while True:
@@ -64,14 +52,13 @@ def main() -> None:
         if not text:
             continue
         try:
-            result = graph.invoke({"messages": [HumanMessage(content=text)]}, config=config)
+            answer = run_agent_turn(graph, text, thread_id)
         except AgentExecutionError as exc:
             print(f"error> {exc}")
             continue
-        used = tools_used_this_turn(result["messages"])
-        if used:
-            print(f"tools> {', '.join(used)}")
-        print(f"agent> {result['messages'][-1].content}")
+        if answer.tools_used:
+            print(f"tools> {', '.join(answer.tools_used)}")
+        print(f"agent> {answer.reply}")
 
 
 if __name__ == "__main__":

@@ -11,7 +11,10 @@ from pydantic import Field
 
 
 class RecordingFakeModel(BaseChatModel):
-    """A fake chat model that returns a fixed reply and records its inputs."""
+    """A fake chat model that returns a fixed reply and records its inputs.
+
+    It accepts tools (bind_tools) but never calls them.
+    """
 
     reply: str = "fake reply"
     fail: bool = False
@@ -20,6 +23,9 @@ class RecordingFakeModel(BaseChatModel):
     @property
     def _llm_type(self) -> str:
         return "recording-fake"
+
+    def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> "RecordingFakeModel":  # type: ignore[override]
+        return self
 
     def _generate(
         self,
