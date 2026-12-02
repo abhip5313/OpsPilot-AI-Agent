@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+.coverage
+htmlcov/
+
+# Secrets and local config (NEVER commit these)
+.env
+.env.*
+!.env.example
+
+# Local data
+chroma_data/
+*.db
+*.sqlite3
+logs/
+
+# Node (used in Module 5)
+node_modules/
+dist/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
