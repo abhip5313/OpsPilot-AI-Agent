@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-2.5-flash"
 
+    # ---- Webhooks ----
+    github_webhook_secret: SecretStr | None = None
+
     @model_validator(mode="after")
     def _require_key_for_gemini(self) -> Self:
         """Fail fast at startup if Gemini is selected without an API key."""
