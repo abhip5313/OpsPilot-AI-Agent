@@ -25,3 +25,27 @@ class LogSearchResult(BaseModel):
     limit: int
     count: int
     entries: list[LogEntry]
+
+
+class EventLogEntry(BaseModel):
+    """One Kubernetes event as stored in Loki (parsed from the logfmt line)."""
+
+    timestamp: str  # ISO 8601, UTC
+    namespace: str | None = None
+    object_name: str | None = None  # name of the pod / deployment the event is about
+    kind: str | None = None  # Pod, Deployment, ReplicaSet, ...
+    reason: str | None = None  # BackOff, Pulling, Killing, ...
+    event_type: str | None = None  # Normal or Warning
+    count: int | None = None  # how often Kubernetes saw this event
+    message: str  # redacted and cut to a safe length
+
+
+class EventSearchResult(BaseModel):
+    """Result of a Kubernetes event search. entries are sorted oldest first."""
+
+    query: str
+    since_seconds: int
+    limit: int
+    count: int
+    warning_count: int
+    entries: list[EventLogEntry]

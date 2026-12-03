@@ -109,3 +109,29 @@ demo-api (crash looping, OOMKilled) and demo-web (healthy).
 - contains is a case-sensitive text filter (1-100 characters, no control characters).
 - There is no endpoint that accepts free-form LogQL: only the validated parts above can vary.
 - 422: invalid input. 502: Loki rejected the query. 503: Loki is not available.
+
+
+## Kubernetes event endpoint (read-only, Loki)
+
+    GET /api/v1/logs/events?namespace=demo&application=&pod=&contains=&warnings_only=false&since_minutes=60&limit=100
+
+- Same LOKI_URL as the log endpoints. Events are written to Loki by Grafana Alloy; only namespace is a label,
+  so application and pod are text filters on the event line (the pod or deployment name is part of it).
+- Each event is parsed into object_name, kind, reason (BackOff, Pulling, ...), event_type (Normal / Warning),
+  count (how often Kubernetes saw it) and message (redacted, cut to 300 characters). Sorted oldest first.
+- warnings_only=true keeps only type=Warning events. The response has count and warning_count and the LogQL that ran.
+- application matches as a substring: demo-api also matches events of demo-api-v2.
+- 422: invalid input. 502: Loki rejected the query. 503: Loki is not available.
+
+
+## Evidence endpoint (read-only)
+
+    GET /api/v1/evidence/bundle?namespace=demo&application=demo-api&since_minutes=30
+
+- Needs the Kubernetes reader, PROMETHEUS_URL and LOKI_URL (open both kubectl port-forwards first).
+- One call collects four sources for one application: pods (Kubernetes), metrics (Prometheus, only containers
+  and deployments of that application), events and logs (Loki). since_minutes 1-2880 (default 30).
+- findings are plain sentences built by fixed rules and tagged with their source (kubernetes:, metrics:, events:, logs:).
+- A source that cannot be read is null and listed in warnings; available_sources names the ones that worked.
+- Matching by name: pods and deployments belong to the application if they are named application or application-suffix.
+- 422: invalid input. 503: no source at all is available.

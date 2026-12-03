@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Query
 from app.api.deps import LokiReaderDep
 from app.core.audit import audit_event
 from app.core.exceptions import LokiQueryError, LokiUnavailableError
+from app.integrations.loki_events import search_events
 from app.integrations.loki_logs import (
     APPLICATION_PATTERN,
     CONTAINER_PATTERN,
@@ -19,7 +20,7 @@ from app.integrations.loki_logs import (
     POD_PATTERN,
     search_logs,
 )
-from app.integrations.loki_models import LogSearchResult
+from app.integrations.loki_models import EventSearchResult, LogSearchResult
 
 router = APIRouter(prefix="/api/v1/logs", tags=["logs"])
 
@@ -79,3 +80,39 @@ def list_applications(reader: LokiReaderDep) -> list[str]:
     """List the application IDs that currently have logs in Loki."""
     with _http_errors():
         return reader.label_values("application")
+
+
+@router.get("/events", response_model=EventSearchResult)
+def search_kubernetes_events(
+    reader: LokiReaderDep,
+    namespace: Annotated[str, Query(pattern=NAMESPACE_PATTERN)],
+    application: Annotated[str | None, Query(pattern=APPLICATION_PATTERN)] = None,
+    pod: Annotated[str | None, Query(pattern=POD_PATTERN)] = None,
+    contains: Annotated[str | None, Query(min_length=1, max_length=MAX_CONTAINS_CHARS)] = None,
+    warnings_only: bool = False,
+    since_minutes: Annotated[int, Query(ge=1, le=MAX_SINCE_MINUTES)] = 60,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = 100,
+) -> EventSearchResult:
+    """Search Kubernetes events of one namespace stored in Loki. Sorted oldest first."""
+    with _http_errors():
+        result = search_events(
+            reader,
+            namespace,
+            application=application,
+            pod=pod,
+            contains=contains,
+            warnings_only=warnings_only,
+            since_seconds=since_minutes * 60,
+            limit=limit,
+        )
+    audit_event(
+        "logs_events_read",
+        namespace=namespace,
+        application=application,
+        pod=pod,
+        warnings_only=warnings_only,
+        limit=limit,
+        count=result.count,
+        text_filter=contains is not None,
+    )
+    return result

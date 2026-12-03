@@ -10,7 +10,7 @@ from langgraph.graph.state import CompiledStateGraph
 from redis import Redis
 
 from app.agent.graph import build_agent_graph
-from app.api import chat, containers, events, health, k8s, logs, metrics, webhooks
+from app.api import chat, containers, events, evidence, health, k8s, logs, metrics, webhooks
 from app.core.config import Settings, get_settings
 from app.events.sink import EventSink, InMemoryEventSink, RedisEventSink
 from app.integrations.docker_reader import DockerReader, DockerSdkReader
@@ -122,6 +122,7 @@ def create_app(
     application.include_router(k8s.router)
     application.include_router(metrics.router)
     application.include_router(logs.router)
+    application.include_router(evidence.router)
     return application
 
 

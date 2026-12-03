@@ -3,7 +3,7 @@
 | Module | Description | Status |
 |---|---|---|
 | 1 | AI Agent Core and Brain | Complete (Gemini provider deferred, optional) |
-| 2 | DevOps Tool Integration and Event Collection | In progress (Steps 8-19 done) |
+| 2 | DevOps Tool Integration and Event Collection | In progress (Steps 8-21 done) |
 | 3 | RAG, Memory and Intelligence Engine | Not started |
 | 4 | Multi-Application Autonomous Operations | Not started |
 | 5 | Web Dashboard, Security and Production Readiness | Not started |
@@ -46,5 +46,7 @@ Done:
 - Read-only Prometheus client and metric snapshot API (/api/v1/metrics/targets, /api/v1/metrics/snapshot): OOMKilled, restarts, memory, CPU and replica evidence per namespace
 - Loki + Grafana Alloy inside kind (k8s/monitoring): pod logs and Kubernetes events of application namespaces, labelled by namespace, pod, container and application
 - Read-only Loki client and log search API (/api/v1/logs/search, /api/v1/logs/applications): validated LogQL, secrets redacted, max 500 lines
+- Kubernetes events from Loki, parsed into reason / type / count / message (/api/v1/logs/events), Warning filter
+- Evidence bundle (/api/v1/evidence/bundle): pod status, metrics, Kubernetes events and logs of one application in one read-only call, with rule-based findings and per-source warnings
 
 Next: OpenTelemetry.
