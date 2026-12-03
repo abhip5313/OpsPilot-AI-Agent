@@ -20,3 +20,9 @@ docker>=7.1,<8
 
 # Kubernetes integration (read-only)
 kubernetes>=31,<40
+
+# Tracing (OpenTelemetry, opt-in)
+opentelemetry-sdk>=1.45,<2
+opentelemetry-exporter-otlp-proto-http>=1.45,<2
+opentelemetry-instrumentation-fastapi>=0.66b0
+opentelemetry-instrumentation-httpx>=0.66b0

@@ -59,7 +59,55 @@ metadata), not separate agents.
 
 ## Planned (later modules)
 
-- Module 2: real GitHub, Docker, Kubernetes, Prometheus and Loki clients; Redis event pipeline
+- Module 2: done (see Module 2 architecture below)
 - Module 3: ChromaDB RAG, persistent memory, log analysis
 - Module 4: application registry, incidents, RCA, approvals, controlled remediation
 - Module 5: React dashboard, authentication, RBAC, Docker Compose, CI/CD
+
+
+## Module 2 architecture
+
+    GitHub --webhook--> /api/v1/webhooks/github (HMAC signature) --+
+    Docker collector (python -m app.collectors.docker_collector) --+--> OpsEvent --> EventSink (memory | Redis)
+    Kubernetes collector (python -m app.collectors.k8s_collector) -+        |            dedup by dedup_key
+                                                                            +--> worker (python -m app.worker):
+                                                                                 retries with backoff, dead-letter list
+
+    Read-only integrations (each: Protocol + real client + fake in tests)
+      Docker      docker_reader      containers, health, restarts, OOMKilled, logs, stats
+      Kubernetes  k8s_reader         namespaces, pods, deployments, events, logs (opspilot-reader ServiceAccount)
+      Prometheus  prometheus_reader  fixed PromQL templates -> prometheus_snapshot (per-container evidence)
+      Loki        loki_reader        query_range and label values
+                  loki_logs          fixed LogQL template for logs
+                  loki_events        fixed LogQL template for Kubernetes events, parsed from logfmt
+      GitHub      github_reader      workflow runs and jobs (GET only)
+                  github_ci          CI/CD status of a registered application
+
+    Evidence (app/evidence/collector.py)
+      pods + metrics + events + logs of ONE application --> EvidenceBundle
+      rule-based findings tagged by source; a failed source becomes a warning, not an error
+
+    Observability of OpsPilot itself (app/core/telemetry.py, opt-in)
+      FastAPI requests + outgoing httpx calls + evidence spans --> OTLP/HTTP --> Jaeger
+
+## Module 2 folder layout
+
+    backend/app/
+      api/            containers.py, k8s.py, metrics.py, logs.py, evidence.py, cicd.py, webhooks.py, events.py
+      events/         models.py (OpsEvent), github.py, docker_events.py, k8s_events.py, identification.py, sink.py, worker.py
+      collectors/     docker_collector.py, k8s_collector.py, streams.py
+      integrations/   *_reader.py (clients), *_models.py, prometheus_snapshot.py, loki_logs.py, loki_events.py, github_ci.py
+      evidence/       models.py, collector.py
+      core/           config.py, exceptions.py, audit.py, redact.py, security.py, telemetry.py
+    k8s/              demo workloads, read-only RBAC, monitoring/ (kube-state-metrics, Prometheus, Loki, Alloy)
+    docker-compose.yml                  Redis
+    docker-compose.observability.yml    Jaeger (optional)
+
+## Module 2 design decisions
+
+- Every external system sits behind a small Protocol. create_app() accepts a reader for each one, so tests never need a cluster.
+- No free-form queries: PromQL and LogQL are fixed templates, only validated parts (namespace, application, pod, container,
+  escaped text filter) can vary. GitHub repositories come from the application registry, never from the caller.
+- Text that comes from outside (logs, events, GitHub names) is untrusted: cut to a safe length and secrets are redacted.
+- A partial answer is never hidden: sources that failed are listed in warnings.
+- The application registry is still sample data (app/tools/sample_data.py). Module 4 replaces it with a database.

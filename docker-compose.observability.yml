@@ -1,0 +1,12 @@
+# Local trace viewer for OpsPilot (OpenTelemetry). Optional: only needed when OTEL_ENABLED=true.
+#   docker compose -f docker-compose.observability.yml up -d
+#   UI: http://127.0.0.1:16686      stop: docker compose -f docker-compose.observability.yml down
+# Traces are kept in memory only and are lost when the container stops.
+services:
+  jaeger:
+    image: jaegertracing/jaeger:2.17.0
+    container_name: opspilot-jaeger
+    ports:
+      - "127.0.0.1:16686:16686"   # Jaeger UI (only reachable from your own machine)
+      - "127.0.0.1:4318:4318"     # OTLP over HTTP (where OpsPilot sends spans)
+    restart: unless-stopped

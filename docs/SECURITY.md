@@ -52,3 +52,28 @@ OpsPilot AI uses a dedicated ServiceAccount (opspilot-reader, see k8s/20-opspilo
 that may only get / list / watch namespaces, nodes, pods, pod logs, events, services and
 workloads. It cannot read Secrets and cannot create, change or delete anything.
 The generated kubeconfig lives in secrets/ and is git-ignored.
+
+
+## Module 2 integrations
+
+| Integration | What it may do | Protection |
+|---|---|---|
+| GitHub webhook | Receive push, pull_request and workflow_run events | HMAC-SHA256 signature check, size limit, fails closed (503) if no secret is set |
+| Docker | Read containers, health, logs, stats | Read-only SDK calls only, secrets redacted |
+| Kubernetes | get / list / watch of pods, events, logs, workloads | Dedicated ServiceAccount (k8s/20-opspilot-rbac.yaml), no Secrets, no write verbs |
+| Prometheus | Run fixed PromQL templates | Only the namespace varies, validated as a DNS label |
+| Loki | Run fixed LogQL templates | Validated labels, escaped and length-limited text filter, 500 lines and 48 hours maximum |
+| GitHub Actions API | GET workflow runs and jobs | Repository from the registry, optional fine-grained token with Actions Read-only |
+| OpenTelemetry | Send spans of OpsPilot itself | Off by default, /health not traced, URL query strings removed, no Authorization header |
+
+- Logs, events and GitHub text are redacted for passwords, tokens and keys (app/core/redact.py) before they reach an API response.
+- Ports of Redis and Jaeger are bound to 127.0.0.1 only.
+- secrets/ (generated kubeconfig) and .env are git-ignored. Check `git status` before every commit.
+- Collectors and clients never change anything. Remediation does not exist yet and will need explicit approval (Module 4).
+
+## Module 2 known gaps (planned)
+
+- Still no authentication or RBAC on the API: keep the server on localhost (Module 5).
+- Log lines and events will reach the LLM in Module 3 and 4: they stay untrusted data, and the model's tools stay read-only.
+- Audit records are only logged, not stored (Module 4).
+- GitHub fine-grained tokens expire: set a short expiry and rotate it.

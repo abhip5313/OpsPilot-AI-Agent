@@ -1,13 +1,15 @@
 """Collect logs, events, metrics and pod status of one application into one bundle.
 
 Every source is read-only and fails on its own: if Prometheus is down the bundle
-still carries the logs and events, and says so in warnings.
+still carries the logs and events, and says so in warnings. Each source runs in its
+own tracing span (a no-op unless OTEL_ENABLED=true).
 """
 
 import re
 from datetime import datetime, timezone
 
 from app.core.exceptions import KubernetesError, LokiError, PrometheusError
+from app.core.telemetry import mark_failed, traced
 from app.evidence.models import EvidenceBundle
 from app.integrations.k8s_models import PodInfo
 from app.integrations.k8s_reader import K8sReader
@@ -124,34 +126,50 @@ def collect_evidence(
     events: EventSearchResult | None = None
     logs: LogSearchResult | None = None
 
-    try:
-        pods = k8s.list_pods(namespace, application_id=application)
-        sources.append("kubernetes")
-        findings.extend(_pod_findings(pods))
-    except KubernetesError:
-        warnings.append("kubernetes: not available")
+    with traced("evidence.collect", namespace=namespace, application=application) as root:
+        with traced("evidence.kubernetes") as span:
+            try:
+                pods = k8s.list_pods(namespace, application_id=application)
+                sources.append("kubernetes")
+                findings.extend(_pod_findings(pods))
+            except KubernetesError:
+                warnings.append("kubernetes: not available")
+                mark_failed(span, "not available")
 
-    try:
-        metrics = _filter_metrics(build_metric_snapshot(prometheus, namespace), application)
-        sources.append("metrics")
-        findings.extend(f"metrics: {text}" for text in metrics.findings)
-        warnings.extend(f"metrics: {text}" for text in metrics.warnings)
-    except PrometheusError:
-        warnings.append("metrics: not available")
+        with traced("evidence.metrics") as span:
+            try:
+                metrics = _filter_metrics(build_metric_snapshot(prometheus, namespace), application)
+                sources.append("metrics")
+                findings.extend(f"metrics: {text}" for text in metrics.findings)
+                warnings.extend(f"metrics: {text}" for text in metrics.warnings)
+            except PrometheusError:
+                warnings.append("metrics: not available")
+                mark_failed(span, "not available")
 
-    try:
-        events = search_events(loki, namespace, application=application, since_seconds=since_seconds, limit=event_limit)
-        sources.append("events")
-        findings.extend(_event_findings(events))
-    except LokiError:
-        warnings.append("events: not available")
+        with traced("evidence.events") as span:
+            try:
+                events = search_events(
+                    loki, namespace, application=application, since_seconds=since_seconds, limit=event_limit
+                )
+                sources.append("events")
+                findings.extend(_event_findings(events))
+            except LokiError:
+                warnings.append("events: not available")
+                mark_failed(span, "not available")
 
-    try:
-        logs = search_logs(loki, namespace, application=application, since_seconds=since_seconds, limit=log_limit)
-        sources.append("logs")
-        findings.extend(_log_findings(logs, since_seconds))
-    except LokiError:
-        warnings.append("logs: not available")
+        with traced("evidence.logs") as span:
+            try:
+                logs = search_logs(
+                    loki, namespace, application=application, since_seconds=since_seconds, limit=log_limit
+                )
+                sources.append("logs")
+                findings.extend(_log_findings(logs, since_seconds))
+            except LokiError:
+                warnings.append("logs: not available")
+                mark_failed(span, "not available")
+
+        root.set_attribute("evidence.sources", ",".join(sources))
+        root.set_attribute("evidence.findings", len(findings))
 
     return EvidenceBundle(
         namespace=namespace,

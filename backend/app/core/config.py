@@ -67,6 +67,21 @@ class Settings(BaseSettings):
     loki_url: str = "http://127.0.0.1:3100"
     loki_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
 
+    # ---- GitHub REST API (read-only, GitHub Actions status) ----
+    # Public repositories work without a token (60 requests per hour).
+    # For private repositories use a fine-grained token with only "Actions: Read-only".
+    github_token: SecretStr | None = None
+    github_api_url: str = "https://api.github.com"
+    github_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
+
+    # ---- OpenTelemetry tracing of OpsPilot itself (opt-in) ----
+    # Local viewer: docker compose -f docker-compose.observability.yml up -d  (Jaeger UI on http://127.0.0.1:16686)
+    otel_enabled: bool = False
+    otel_service_name: str = "opspilot-ai"
+    otel_exporter_otlp_endpoint: str = "http://127.0.0.1:4318"
+    otel_sample_ratio: float = Field(default=1.0, ge=0, le=1)
+    otel_export_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
+
     @model_validator(mode="after")
     def _require_key_for_gemini(self) -> Self:
         """Fail fast at startup if Gemini is selected without an API key."""

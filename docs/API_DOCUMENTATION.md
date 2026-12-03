@@ -135,3 +135,19 @@ demo-api (crash looping, OOMKilled) and demo-web (healthy).
 - A source that cannot be read is null and listed in warnings; available_sources names the ones that worked.
 - Matching by name: pods and deployments belong to the application if they are named application or application-suffix.
 - 422: invalid input. 503: no source at all is available.
+
+
+## CI/CD endpoints (read-only, GitHub Actions)
+
+    GET /api/v1/cicd/applications/{application_id}/runs?branch=&status=&limit=20
+    GET /api/v1/cicd/applications/{application_id}/runs/{run_id}/jobs
+
+- The repository comes from the application registry (never from the caller), so only registered repositories can be read.
+- Public repositories need no token (60 requests per hour). For private repositories set GITHUB_TOKEN to a
+  fine-grained token with only "Actions: Read-only". GITHUB_API_URL and GITHUB_TIMEOUT_SECONDS are optional.
+- runs: limit 1-50, status one of completed, in_progress, queued, success, failure, cancelled, timed_out.
+  Runs are newest first. latest_by_workflow holds the newest run of each workflow. findings are rule-based
+  sentences tagged ci: (failed or cancelled latest run, running workflow, count of failed runs).
+- jobs: every job of the run with failed_steps; findings name the failed job and step. Full job logs are not read yet.
+- 404: application not registered, or repository / run not found. 422: invalid input.
+  429: GitHub rate limit. 502: GitHub denied or rejected the request. 503: GitHub is not available.

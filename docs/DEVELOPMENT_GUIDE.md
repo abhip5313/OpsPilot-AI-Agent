@@ -59,3 +59,21 @@ scripts/refresh-k8s-kubeconfig.ps1). Run in its own terminal from the backend fo
 
 It watches pods that carry the label opspilot.application=<application_id>. If the kind API port
 changed after a Docker restart, run scripts/refresh-k8s-kubeconfig.ps1 again.
+
+
+## Tracing (OpenTelemetry)
+
+Tracing of OpsPilot itself is off by default. To look at it locally:
+
+    docker compose -f docker-compose.observability.yml up -d      # Jaeger, UI on http://127.0.0.1:16686
+    $env:OTEL_ENABLED = "true"                                     # in the terminal that starts uvicorn
+    uvicorn app.main:app --port 8000
+
+- Spans: one per API request (not /health), one per outgoing httpx call (Prometheus, Loki, GitHub),
+  and evidence.collect with one child span per source (evidence.kubernetes, .metrics, .events, .logs).
+  A source that could not be read is marked as an error span.
+- Settings: OTEL_ENABLED, OTEL_SERVICE_NAME, OTEL_EXPORTER_OTLP_ENDPOINT (OTLP/HTTP, default http://127.0.0.1:4318),
+  OTEL_SAMPLE_RATIO (0 to 1), OTEL_EXPORT_TIMEOUT_SECONDS.
+- Privacy: URL query strings (they can hold LogQL text or search words) are removed from spans before export.
+  Authorization headers are never recorded. Keep the OTLP endpoint on your own machine or network.
+- Traces in the Jaeger container are in memory only and are lost when it stops.

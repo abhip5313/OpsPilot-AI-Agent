@@ -63,3 +63,27 @@ class LokiUnavailableError(LokiError):
 
 class LokiQueryError(LokiError):
     """Loki rejected a query or returned an answer OpsPilot cannot use."""
+
+
+class GitHubError(OpsPilotError):
+    """Base class for GitHub API integration errors."""
+
+
+class GitHubUnavailableError(GitHubError):
+    """GitHub cannot be reached (network, timeout, HTTP 5xx)."""
+
+
+class GitHubNotFoundError(GitHubError):
+    """Repository or run not found (a private repository needs GITHUB_TOKEN)."""
+
+
+class GitHubAuthError(GitHubError):
+    """GitHub rejected the token or it lacks the Actions read permission."""
+
+
+class GitHubRateLimitError(GitHubError):
+    """The GitHub API rate limit is used up (60 per hour without a token)."""
+
+
+class GitHubRequestError(GitHubError):
+    """GitHub rejected the request or returned an answer OpsPilot cannot use."""

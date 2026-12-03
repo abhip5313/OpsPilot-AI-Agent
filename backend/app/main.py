@@ -10,11 +10,14 @@ from langgraph.graph.state import CompiledStateGraph
 from redis import Redis
 
 from app.agent.graph import build_agent_graph
-from app.api import chat, containers, events, evidence, health, k8s, logs, metrics, webhooks
+from app.api import chat, cicd, containers, events, evidence, health, k8s, logs, metrics, webhooks
 from app.core.config import Settings, get_settings
 from app.events.sink import EventSink, InMemoryEventSink, RedisEventSink
 from app.integrations.docker_reader import DockerReader, DockerSdkReader
 from app.integrations.k8s_reader import K8sReader, KubernetesSdkReader
+from opentelemetry.sdk.trace.export import SpanExporter
+from app.core.telemetry import setup_telemetry
+from app.integrations.github_reader import GitHubHttpReader, GitHubReader
 from app.integrations.loki_reader import LokiHttpReader, LokiReader
 from app.integrations.prometheus_reader import PrometheusHttpReader, PrometheusReader
 from app.llm.factory import create_chat_model
@@ -35,6 +38,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             tools=get_read_only_tools(),
         )
     yield
+    telemetry = getattr(app.state, "telemetry", None)
+    if telemetry is not None:
+        telemetry.shutdown()
 
 
 def _build_event_sink(settings: Settings) -> EventSink:
@@ -72,6 +78,14 @@ def _build_loki_reader(settings: Settings) -> LokiReader:
     return LokiHttpReader(settings.loki_url, timeout_seconds=settings.loki_timeout_seconds)
 
 
+def _build_github_reader(settings: Settings) -> GitHubReader:
+    """Create the GitHub reader. It only connects when a request is made."""
+    token = settings.github_token.get_secret_value().strip() if settings.github_token else ""
+    return GitHubHttpReader(
+        settings.github_api_url, token=token or None, timeout_seconds=settings.github_timeout_seconds
+    )
+
+
 def create_app(
     settings: Settings | None = None,
     graph: CompiledStateGraph | None = None,
@@ -80,6 +94,8 @@ def create_app(
     k8s_reader: K8sReader | None = None,
     prometheus_reader: PrometheusReader | None = None,
     loki_reader: LokiReader | None = None,
+    github_reader: GitHubReader | None = None,
+    span_exporter: SpanExporter | None = None,
 ) -> FastAPI:
     """Create the FastAPI application.
 
@@ -95,13 +111,17 @@ def create_app(
             which loads the kubeconfig lazily (the cluster may be stopped).
         prometheus_reader: Read-only Prometheus access. Defaults to the real
             HTTP client, which connects lazily (the port-forward may be closed).
+        span_exporter: Where trace spans go when OTEL_ENABLED=true (tests pass an in-memory one).
+            Defaults to OTLP/HTTP on OTEL_EXPORTER_OTLP_ENDPOINT.
+        github_reader: Read-only GitHub Actions access. Defaults to the real HTTP client
+            (public repositories work without a token).
         loki_reader: Read-only Loki access. Defaults to the real HTTP client,
             which connects lazily (the port-forward may be closed).
     """
     resolved = settings or get_settings()
     application = FastAPI(
         title=resolved.app_name,
-        version="0.6.0",
+        version="0.7.0",
         description="Autonomous multi-application Cloud and DevOps intelligence agent.",
         lifespan=lifespan,
     )
@@ -111,6 +131,7 @@ def create_app(
     application.state.docker_reader = docker_reader if docker_reader is not None else DockerSdkReader()
     application.state.k8s_reader = k8s_reader if k8s_reader is not None else _build_k8s_reader(resolved)
     application.state.loki_reader = loki_reader if loki_reader is not None else _build_loki_reader(resolved)
+    application.state.github_reader = github_reader if github_reader is not None else _build_github_reader(resolved)
     application.state.prometheus_reader = (
         prometheus_reader if prometheus_reader is not None else _build_prometheus_reader(resolved)
     )
@@ -123,6 +144,8 @@ def create_app(
     application.include_router(metrics.router)
     application.include_router(logs.router)
     application.include_router(evidence.router)
+    application.include_router(cicd.router)
+    application.state.telemetry = setup_telemetry(application, resolved, span_exporter)
     return application
 
 

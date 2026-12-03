@@ -93,3 +93,21 @@ Loki and Grafana Alloy are applied together with Prometheus:
 
 Loki is then available at http://127.0.0.1:3100 while the port-forward window stays open.
 Logs and events are lost when the Loki pod restarts (emptyDir, development only).
+
+
+## Running everything (Module 2)
+
+Open one terminal per item, all with the virtual environment active in the backend folder unless noted.
+
+1. Redis (project root): `docker compose up -d`
+2. kind cluster and manifests (once): see "Local Kubernetes (kind)", "Prometheus in kind" and "Loki in kind" above
+3. Port-forwards, one terminal each:
+   `kubectl --context kind-local -n monitoring port-forward svc/prometheus 9090:9090`
+   `kubectl --context kind-local -n monitoring port-forward svc/loki 3100:3100`
+4. API: `uvicorn app.main:app --port 8000`
+5. Event worker (needs EVENT_BACKEND=redis): `python -m app.worker`
+6. Collectors (optional): `python -m app.collectors.docker_collector` and `python -m app.collectors.k8s_collector`
+7. Tracing (optional): `docker compose -f docker-compose.observability.yml up -d`, then `$env:OTEL_ENABLED = "true"` before step 4
+
+Settings for all of this are in backend/.env.example. Copy it to backend/.env and fill in only what you need.
+Try the whole chain with: `Invoke-RestMethod "http://127.0.0.1:8000/api/v1/evidence/bundle?namespace=demo&application=demo-api&since_minutes=120"`
