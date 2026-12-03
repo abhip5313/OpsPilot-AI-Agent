@@ -9,6 +9,7 @@ from app.core.config import Settings
 from app.events.sink import EventSink
 from app.integrations.docker_reader import DockerReader
 from app.integrations.k8s_reader import K8sReader
+from app.integrations.loki_reader import LokiReader
 from app.integrations.prometheus_reader import PrometheusReader
 
 
@@ -42,9 +43,15 @@ def get_prometheus_reader(request: Request) -> PrometheusReader:
     return request.app.state.prometheus_reader
 
 
+def get_loki_reader(request: Request) -> LokiReader:
+    """Return the Loki reader created with the application."""
+    return request.app.state.loki_reader
+
+
 GraphDep = Annotated[CompiledStateGraph, Depends(get_graph)]
 SettingsDep = Annotated[Settings, Depends(get_app_settings)]
 EventSinkDep = Annotated[EventSink, Depends(get_event_sink)]
 DockerReaderDep = Annotated[DockerReader, Depends(get_docker_reader)]
 K8sReaderDep = Annotated[K8sReader, Depends(get_k8s_reader)]
 PrometheusReaderDep = Annotated[PrometheusReader, Depends(get_prometheus_reader)]
+LokiReaderDep = Annotated[LokiReader, Depends(get_loki_reader)]

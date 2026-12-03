@@ -10,11 +10,12 @@ from langgraph.graph.state import CompiledStateGraph
 from redis import Redis
 
 from app.agent.graph import build_agent_graph
-from app.api import chat, containers, events, health, k8s, metrics, webhooks
+from app.api import chat, containers, events, health, k8s, logs, metrics, webhooks
 from app.core.config import Settings, get_settings
 from app.events.sink import EventSink, InMemoryEventSink, RedisEventSink
 from app.integrations.docker_reader import DockerReader, DockerSdkReader
 from app.integrations.k8s_reader import K8sReader, KubernetesSdkReader
+from app.integrations.loki_reader import LokiHttpReader, LokiReader
 from app.integrations.prometheus_reader import PrometheusHttpReader, PrometheusReader
 from app.llm.factory import create_chat_model
 from app.tools.read_only import get_read_only_tools
@@ -66,6 +67,11 @@ def _build_prometheus_reader(settings: Settings) -> PrometheusReader:
     )
 
 
+def _build_loki_reader(settings: Settings) -> LokiReader:
+    """Create the Loki reader. It only connects when a request is made."""
+    return LokiHttpReader(settings.loki_url, timeout_seconds=settings.loki_timeout_seconds)
+
+
 def create_app(
     settings: Settings | None = None,
     graph: CompiledStateGraph | None = None,
@@ -73,6 +79,7 @@ def create_app(
     docker_reader: DockerReader | None = None,
     k8s_reader: K8sReader | None = None,
     prometheus_reader: PrometheusReader | None = None,
+    loki_reader: LokiReader | None = None,
 ) -> FastAPI:
     """Create the FastAPI application.
 
@@ -88,11 +95,13 @@ def create_app(
             which loads the kubeconfig lazily (the cluster may be stopped).
         prometheus_reader: Read-only Prometheus access. Defaults to the real
             HTTP client, which connects lazily (the port-forward may be closed).
+        loki_reader: Read-only Loki access. Defaults to the real HTTP client,
+            which connects lazily (the port-forward may be closed).
     """
     resolved = settings or get_settings()
     application = FastAPI(
         title=resolved.app_name,
-        version="0.5.0",
+        version="0.6.0",
         description="Autonomous multi-application Cloud and DevOps intelligence agent.",
         lifespan=lifespan,
     )
@@ -101,6 +110,7 @@ def create_app(
     application.state.event_sink = event_sink if event_sink is not None else _build_event_sink(resolved)
     application.state.docker_reader = docker_reader if docker_reader is not None else DockerSdkReader()
     application.state.k8s_reader = k8s_reader if k8s_reader is not None else _build_k8s_reader(resolved)
+    application.state.loki_reader = loki_reader if loki_reader is not None else _build_loki_reader(resolved)
     application.state.prometheus_reader = (
         prometheus_reader if prometheus_reader is not None else _build_prometheus_reader(resolved)
     )
@@ -111,6 +121,7 @@ def create_app(
     application.include_router(containers.router)
     application.include_router(k8s.router)
     application.include_router(metrics.router)
+    application.include_router(logs.router)
     return application
 
 

@@ -96,3 +96,16 @@ demo-api (crash looping, OOMKilled) and demo-web (healthy).
   and warnings (queries that failed, so a partial snapshot is visible).
 - There is no endpoint that accepts free-form PromQL: queries are fixed templates, only the namespace varies.
 - 422: invalid or missing namespace. 502: Prometheus rejected a query. 503: Prometheus is not available.
+
+
+## Log endpoints (read-only, Loki)
+
+    GET /api/v1/logs/search?namespace=demo&application=&pod=&container=&contains=&since_minutes=15&limit=100
+    GET /api/v1/logs/applications
+
+- Needs LOKI_URL (default http://127.0.0.1:3100; open the kubectl port-forward to svc/loki first).
+- search: namespace is required. since_minutes 1-2880, limit 1-500. Entries are sorted oldest first,
+  secrets are redacted, lines are cut to 1000 characters. The response includes the LogQL that was run.
+- contains is a case-sensitive text filter (1-100 characters, no control characters).
+- There is no endpoint that accepts free-form LogQL: only the validated parts above can vary.
+- 422: invalid input. 502: Loki rejected the query. 503: Loki is not available.

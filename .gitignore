@@ -33,3 +33,5 @@ Thumbs.db
 # Generated credentials (NEVER commit)
 secrets/
 *.kubeconfig
+
+secrets/

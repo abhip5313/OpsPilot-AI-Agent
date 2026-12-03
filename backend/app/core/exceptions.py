@@ -51,3 +51,15 @@ class PrometheusUnavailableError(PrometheusError):
 
 class PrometheusQueryError(PrometheusError):
     """Prometheus rejected a query or returned an answer OpsPilot cannot use."""
+
+
+class LokiError(OpsPilotError):
+    """Base class for Loki integration errors."""
+
+
+class LokiUnavailableError(LokiError):
+    """Loki cannot be reached (not running, port-forward closed, timeout, HTTP 5xx)."""
+
+
+class LokiQueryError(LokiError):
+    """Loki rejected a query or returned an answer OpsPilot cannot use."""

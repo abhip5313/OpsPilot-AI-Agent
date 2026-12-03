@@ -62,6 +62,11 @@ class Settings(BaseSettings):
     prometheus_url: str = "http://127.0.0.1:9090"
     prometheus_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
 
+    # ---- Loki (read-only) ----
+    # Reach it with: kubectl --context kind-local -n monitoring port-forward svc/loki 3100:3100
+    loki_url: str = "http://127.0.0.1:3100"
+    loki_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
+
     @model_validator(mode="after")
     def _require_key_for_gemini(self) -> Self:
         """Fail fast at startup if Gemini is selected without an API key."""
