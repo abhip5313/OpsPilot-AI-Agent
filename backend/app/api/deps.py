@@ -7,6 +7,9 @@ from langgraph.graph.state import CompiledStateGraph
 
 from app.core.config import Settings
 from app.events.sink import EventSink
+from app.integrations.docker_reader import DockerReader
+from app.integrations.k8s_reader import K8sReader
+from app.integrations.prometheus_reader import PrometheusReader
 
 
 def get_graph(request: Request) -> CompiledStateGraph:
@@ -24,6 +27,24 @@ def get_event_sink(request: Request) -> EventSink:
     return request.app.state.event_sink
 
 
+def get_docker_reader(request: Request) -> DockerReader:
+    """Return the Docker reader created with the application."""
+    return request.app.state.docker_reader
+
+
+def get_k8s_reader(request: Request) -> K8sReader:
+    """Return the Kubernetes reader created with the application."""
+    return request.app.state.k8s_reader
+
+
+def get_prometheus_reader(request: Request) -> PrometheusReader:
+    """Return the Prometheus reader created with the application."""
+    return request.app.state.prometheus_reader
+
+
 GraphDep = Annotated[CompiledStateGraph, Depends(get_graph)]
 SettingsDep = Annotated[Settings, Depends(get_app_settings)]
 EventSinkDep = Annotated[EventSink, Depends(get_event_sink)]
+DockerReaderDep = Annotated[DockerReader, Depends(get_docker_reader)]
+K8sReaderDep = Annotated[K8sReader, Depends(get_k8s_reader)]
+PrometheusReaderDep = Annotated[PrometheusReader, Depends(get_prometheus_reader)]

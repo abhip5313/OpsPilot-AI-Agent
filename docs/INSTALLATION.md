@@ -65,3 +65,31 @@ Open http://127.0.0.1:8000/docs or call the API from a second window.
   %LOCALAPPDATA%\Programs\Ollama to your user PATH.
 - Health calls fail right after start: the server needs several seconds to load.
 - Chat is slow: a CPU-only 3B model can take 10 to 40 seconds per answer.
+
+
+## Local Kubernetes (kind)
+
+    kind create cluster --name local
+    kubectl --context kind-local apply -f k8s\
+
+Always pass --context kind-local so a real cluster in your kubeconfig is never touched.
+To remove everything: kind delete cluster --name local
+
+
+## Prometheus in kind
+
+    kubectl --context kind-local apply -f k8s\monitoring\
+    kubectl --context kind-local -n monitoring port-forward svc/prometheus 9090:9090
+
+Prometheus is then available at http://127.0.0.1:9090 while the port-forward window stays open.
+
+
+## Loki in kind
+
+Loki and Grafana Alloy are applied together with Prometheus:
+
+    kubectl --context kind-local apply -f k8s\monitoring\
+    kubectl --context kind-local -n monitoring port-forward svc/loki 3100:3100
+
+Loki is then available at http://127.0.0.1:3100 while the port-forward window stays open.
+Logs and events are lost when the Loki pod restarts (emptyDir, development only).

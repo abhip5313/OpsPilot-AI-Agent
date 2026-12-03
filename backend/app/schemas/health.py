@@ -19,3 +19,5 @@ class ReadinessResponse(BaseModel):
     ready: bool
     llm_provider: str
     ollama: OllamaStatus | None = None
+    event_backend: str = "memory"
+    redis_ok: bool | None = None

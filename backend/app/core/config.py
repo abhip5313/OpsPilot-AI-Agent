@@ -43,6 +43,25 @@ class Settings(BaseSettings):
     # ---- Webhooks ----
     github_webhook_secret: SecretStr | None = None
 
+    # ---- Event pipeline ----
+    event_backend: Literal["memory", "redis"] = "memory"
+    redis_url: str = "redis://localhost:6379/0"
+    event_dedup_ttl_seconds: int = Field(default=86400, ge=60)
+    event_max_attempts: int = Field(default=3, ge=1, le=10)
+    event_retry_base_seconds: float = Field(default=5.0, gt=0)
+
+    # ---- Kubernetes (read-only) ----
+    # Path to the kubeconfig of the read-only opspilot-reader account.
+    # Empty means the default kubeconfig (avoid that: it usually has admin rights).
+    kube_config_path: str | None = None
+    kube_context: str | None = None
+    kube_api_timeout_seconds: int = Field(default=10, ge=1, le=120)
+
+    # ---- Prometheus (read-only) ----
+    # Reach it with: kubectl --context kind-local -n monitoring port-forward svc/prometheus 9090:9090
+    prometheus_url: str = "http://127.0.0.1:9090"
+    prometheus_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
+
     @model_validator(mode="after")
     def _require_key_for_gemini(self) -> Self:
         """Fail fast at startup if Gemini is selected without an API key."""

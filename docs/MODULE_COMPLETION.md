@@ -3,7 +3,7 @@
 | Module | Description | Status |
 |---|---|---|
 | 1 | AI Agent Core and Brain | Complete (Gemini provider deferred, optional) |
-| 2 | DevOps Tool Integration and Event Collection | Not started |
+| 2 | DevOps Tool Integration and Event Collection | In progress (Steps 8-18 done) |
 | 3 | RAG, Memory and Intelligence Engine | Not started |
 | 4 | Multi-Application Autonomous Operations | Not started |
 | 5 | Web Dashboard, Security and Production Readiness | Not started |
@@ -29,3 +29,21 @@ Known limitations (planned):
 - Gemini provider is not implemented yet (optional, can be added any time)
 - Audit events are written to the log only (database persistence: Module 4)
 - A 3B local model is weak at deep reasoning; it is acceptable for tool calling and short answers
+
+
+## Module 2 progress
+
+Done:
+- GitHub webhook receiver with signature check, push / pull_request / workflow_run events
+- Normalized OpsEvent model, application identification, deduplication
+- Redis queue sink (Docker), retry worker with backoff and dead-letter list (python -m app.worker)
+- Read-only Docker integration: containers, health, restarts, OOMKilled, logs (secrets redacted), CPU/memory stats
+- Docker event collector (python -m app.collectors.docker_collector): die / oom / restart / unhealthy become OpsEvents in the Redis queue
+- Local Kubernetes (kind, context kind-local) with demo workloads (healthy demo-web, OOMKilled demo-api) and a read-only ServiceAccount
+- Read-only Kubernetes client and API: namespaces, pods (restarts, CrashLoopBackOff, OOMKilled), deployments, events, logs incl. previous container
+- Kubernetes pod collector (python -m app.collectors.k8s_collector): CrashLoopBackOff / OOMKilled / image pull / config errors / failed pods become OpsEvents in the Redis queue
+- Prometheus + kube-state-metrics inside kind (k8s/monitoring): pod CPU/memory (cAdvisor), restarts, OOMKilled metrics
+- Read-only Prometheus client and metric snapshot API (/api/v1/metrics/targets, /api/v1/metrics/snapshot): OOMKilled, restarts, memory, CPU and replica evidence per namespace
+- Loki + Grafana Alloy inside kind (k8s/monitoring): pod logs and Kubernetes events of application namespaces, labelled by namespace, pod, container and application
+
+Next: Python Loki client and logs API, OpenTelemetry.

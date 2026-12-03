@@ -56,3 +56,43 @@ Errors:
 ## Sample applications (until Module 2)
 
 demo-api (crash looping, OOMKilled) and demo-web (healthy).
+
+
+## Docker endpoints (read-only)
+
+    GET /api/v1/docker/containers?all=false
+    GET /api/v1/docker/containers/{name}
+    GET /api/v1/docker/containers/{name}/logs?tail=100     (tail 1-500, secrets redacted)
+    GET /api/v1/docker/containers/{name}/stats
+
+- A container with the label opspilot.application=<application_id> is linked to that application.
+- 404: unknown container. 422: invalid name or tail. 503: Docker is not available.
+
+
+## Kubernetes endpoints (read-only)
+
+    GET /api/v1/k8s/namespaces
+    GET /api/v1/k8s/pods?namespace=&application=
+    GET /api/v1/k8s/namespaces/{namespace}/pods/{pod}
+    GET /api/v1/k8s/namespaces/{namespace}/pods/{pod}/logs?tail=100&previous=false&container=
+    GET /api/v1/k8s/deployments?namespace=
+    GET /api/v1/k8s/namespaces/{namespace}/events?object=&limit=50
+
+- Uses the kubeconfig in KUBE_CONFIG_PATH (the read-only opspilot-reader account).
+- Logs, container messages and events are redacted for secrets.
+- 400: rejected by Kubernetes (for example no previous logs). 404: not found. 422: invalid input.
+  502: Kubernetes denied the request (RBAC). 503: cluster not available.
+
+
+## Metrics endpoints (read-only, Prometheus)
+
+    GET /api/v1/metrics/targets
+    GET /api/v1/metrics/snapshot?namespace=demo
+
+- Needs PROMETHEUS_URL (default http://127.0.0.1:9090; open the kubectl port-forward to svc/prometheus first).
+- targets: every scrape target with health (up / down) and last error.
+- snapshot: per container restarts, waiting reason, last termination reason (OOMKilled), memory, memory limit
+  and CPU; per deployment desired / available replicas; plus findings (plain sentences built by fixed rules)
+  and warnings (queries that failed, so a partial snapshot is visible).
+- There is no endpoint that accepts free-form PromQL: queries are fixed templates, only the namespace varies.
+- 422: invalid or missing namespace. 502: Prometheus rejected a query. 503: Prometheus is not available.

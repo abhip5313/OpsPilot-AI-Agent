@@ -23,3 +23,11 @@ def identify_application_by_repository(repository: str) -> ApplicationRef | None
         if info["repository"].lower() == wanted:
             return ApplicationRef(application_id=application_id, environment=info["environment"])
     return None
+
+
+def identify_application_by_id(application_id: str) -> ApplicationRef | None:
+    """Find a registered application by its unique ID (for example from a Docker label)."""
+    info = SAMPLE_APPLICATIONS.get(application_id)
+    if info is None:
+        return None
+    return ApplicationRef(application_id=application_id, environment=info["environment"])

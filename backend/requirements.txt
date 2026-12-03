@@ -11,3 +11,12 @@ pydantic-settings>=2.3,<3
 langchain>=1.0
 langgraph>=1.0
 langchain-ollama>=1.0
+
+# Event queue
+redis>=5.0,<7
+
+# Docker integration (read-only)
+docker>=7.1,<8
+
+# Kubernetes integration (read-only)
+kubernetes>=31,<40

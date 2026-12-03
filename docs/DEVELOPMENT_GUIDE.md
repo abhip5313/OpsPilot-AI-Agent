@@ -35,3 +35,27 @@ app/llm/factory.py and cover them with tests.
 
 Small commits with messages like "feat: ...", "fix: ...", "docs: ...".
 Check "git status --short" before committing: .env must never appear.
+
+
+## Running the event pipeline locally
+
+Requires EVENT_BACKEND=redis in backend/.env and `docker compose up -d` (Redis).
+Each command runs in its own terminal, from the backend folder with the venv active:
+
+    uvicorn app.main:app --reload --reload-dir app      # API (webhooks, /api/v1/events)
+    python -m app.worker                                # processes queued events with retries
+    python -m app.collectors.docker_collector           # turns Docker events into OpsPilot events
+
+The collector only reports containers that carry the label opspilot.application=<application_id>
+for an application that is registered.
+
+
+## Kubernetes pod collector
+
+Needs EVENT_BACKEND=redis and KUBE_CONFIG_PATH in backend/.env (the read-only kubeconfig created by
+scripts/refresh-k8s-kubeconfig.ps1). Run in its own terminal from the backend folder:
+
+    python -m app.collectors.k8s_collector
+
+It watches pods that carry the label opspilot.application=<application_id>. If the kind API port
+changed after a Docker restart, run scripts/refresh-k8s-kubeconfig.ps1 again.

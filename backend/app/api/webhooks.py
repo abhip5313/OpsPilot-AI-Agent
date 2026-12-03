@@ -5,6 +5,8 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
+from redis import RedisError
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import EventSinkDep, SettingsDep
 from app.core.audit import audit_event
@@ -69,7 +71,14 @@ async def github_webhook(
     except InvalidPayloadError as exc:
         raise HTTPException(status_code=400, detail="Invalid payload") from exc
 
-    if not sink.publish(event):
+    try:
+        is_new = await run_in_threadpool(sink.publish, event)
+    except RedisError as exc:
+        # 503 makes GitHub redeliver the event later instead of losing it.
+        audit_event("webhook_failed", source="github", reason="event_store_unavailable")
+        raise HTTPException(status_code=503, detail="Event store unavailable, retry later") from exc
+
+    if not is_new:
         return JSONResponse(status_code=200, content={"status": "duplicate"})
 
     audit_event(

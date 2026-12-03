@@ -44,3 +44,11 @@ human approval. Everything important is audited.
 ## Reporting
 
 This is a learning project. Record issues in the project repository.
+
+
+## Kubernetes access
+
+OpsPilot AI uses a dedicated ServiceAccount (opspilot-reader, see k8s/20-opspilot-rbac.yaml)
+that may only get / list / watch namespaces, nodes, pods, pod logs, events, services and
+workloads. It cannot read Secrets and cannot create, change or delete anything.
+The generated kubeconfig lives in secrets/ and is git-ignored.
