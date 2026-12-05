@@ -10,7 +10,8 @@ human-approved, allowlisted actions.
 
 - Module 1 (Agent Core and Brain): complete
 - Module 2 (DevOps Tool Integration and Event Collection): complete
-- Module 3 (RAG, Memory and Intelligence Engine): next
+- Module 3 (RAG, Memory and Intelligence Engine): complete
+- Module 4 (Multi-Application Autonomous Operations): next
 
 Details: docs/MODULE_COMPLETION.md
 
@@ -23,6 +24,11 @@ What works today:
 - Local Kubernetes (kind) with demo workloads, Prometheus, Loki and Grafana Alloy
 - One evidence call per application: pod status, metrics, Kubernetes events and logs with rule-based findings
 - Opt-in OpenTelemetry tracing of OpsPilot itself (local Jaeger)
+- Knowledge base (ChromaDB) with 13 troubleshooting guides and a semantic search API
+- Rule-based log analysis (22 known problems) linked to the guides
+- Diagnosis: ranked likely causes with evidence, guides, a proposed plan and similar past incidents (nothing is executed)
+- Incident history (SQLite, later PostgreSQL) and operator notes as long-term memory
+- Agent tools for knowledge search, diagnosis, similar incidents and notes (read-only); optional persistent conversations
 
 ## Quick start (Windows PowerShell)
 

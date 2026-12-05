@@ -35,3 +35,6 @@ secrets/
 *.kubeconfig
 
 secrets/
+
+# Local vector store and other generated data (Module 3)
+backend/data/

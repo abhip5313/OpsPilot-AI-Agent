@@ -5,14 +5,32 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from langgraph.checkpoint.memory import MemorySaver
+from app.agent.checkpoint import build_checkpointer
 from langgraph.graph.state import CompiledStateGraph
 from redis import Redis
 
 from app.agent.graph import build_agent_graph
-from app.api import chat, cicd, containers, events, evidence, health, k8s, logs, metrics, webhooks
+from app.api import (
+    analysis,
+    chat,
+    cicd,
+    containers,
+    diagnosis,
+    events,
+    evidence,
+    health,
+    incidents,
+    k8s,
+    knowledge,
+    logs,
+    memory,
+    metrics,
+    webhooks,
+)
 from app.core.config import Settings, get_settings
 from app.events.sink import EventSink, InMemoryEventSink, RedisEventSink
+from app.incidents.store import IncidentStore, SqlIncidentStore
+from app.memory.notes import NoteStore, SqlNoteStore
 from app.integrations.docker_reader import DockerReader, DockerSdkReader
 from app.integrations.k8s_reader import K8sReader, KubernetesSdkReader
 from opentelemetry.sdk.trace.export import SpanExporter
@@ -21,6 +39,8 @@ from app.integrations.github_reader import GitHubHttpReader, GitHubReader
 from app.integrations.loki_reader import LokiHttpReader, LokiReader
 from app.integrations.prometheus_reader import PrometheusHttpReader, PrometheusReader
 from app.llm.factory import create_chat_model
+from app.rag.service import KnowledgeService
+from app.tools.ops_tools import build_ops_tools
 from app.tools.read_only import get_read_only_tools
 
 
@@ -34,8 +54,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         model = create_chat_model(settings)
         app.state.graph = build_agent_graph(
             model,
-            checkpointer=MemorySaver(),
-            tools=get_read_only_tools(),
+            checkpointer=build_checkpointer(settings),
+            tools=[
+                *get_read_only_tools(),
+                *build_ops_tools(
+                    app.state.knowledge,
+                    app.state.incident_store,
+                    app.state.note_store,
+                    app.state.k8s_reader,
+                    app.state.prometheus_reader,
+                    app.state.loki_reader,
+                ),
+            ],
         )
     yield
     telemetry = getattr(app.state, "telemetry", None)
@@ -96,6 +126,9 @@ def create_app(
     loki_reader: LokiReader | None = None,
     github_reader: GitHubReader | None = None,
     span_exporter: SpanExporter | None = None,
+    knowledge_service: KnowledgeService | None = None,
+    incident_store: IncidentStore | None = None,
+    note_store: NoteStore | None = None,
 ) -> FastAPI:
     """Create the FastAPI application.
 
@@ -129,6 +162,13 @@ def create_app(
     application.state.graph = graph
     application.state.event_sink = event_sink if event_sink is not None else _build_event_sink(resolved)
     application.state.docker_reader = docker_reader if docker_reader is not None else DockerSdkReader()
+    application.state.knowledge = knowledge_service if knowledge_service is not None else KnowledgeService(resolved)
+    application.state.note_store = (
+        note_store if note_store is not None else SqlNoteStore(resolved.database_url.get_secret_value())
+    )
+    application.state.incident_store = (
+        incident_store if incident_store is not None else SqlIncidentStore(resolved.database_url.get_secret_value())
+    )
     application.state.k8s_reader = k8s_reader if k8s_reader is not None else _build_k8s_reader(resolved)
     application.state.loki_reader = loki_reader if loki_reader is not None else _build_loki_reader(resolved)
     application.state.github_reader = github_reader if github_reader is not None else _build_github_reader(resolved)
@@ -145,6 +185,11 @@ def create_app(
     application.include_router(logs.router)
     application.include_router(evidence.router)
     application.include_router(cicd.router)
+    application.include_router(knowledge.router)
+    application.include_router(analysis.router)
+    application.include_router(incidents.router)
+    application.include_router(diagnosis.router)
+    application.include_router(memory.router)
     application.state.telemetry = setup_telemetry(application, resolved, span_exporter)
     return application
 

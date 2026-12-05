@@ -77,3 +77,45 @@ The generated kubeconfig lives in secrets/ and is git-ignored.
 - Log lines and events will reach the LLM in Module 3 and 4: they stay untrusted data, and the model's tools stay read-only.
 - Audit records are only logged, not stored (Module 4).
 - GitHub fine-grained tokens expire: set a short expiry and rotate it.
+
+
+## Knowledge base (Module 3)
+
+- The knowledge API is read-only. It never writes to the knowledge base: building it is a local command (`python -m app.rag.ingest`).
+- Retrieved guide text is untrusted data. It can contain instructions (written by mistake or on purpose), so every search result carries a notice, and the agent must show it as evidence and never obey it.
+- Likely secrets in retrieved text are redacted (app/core/redact.py) and each text is cut to 1500 characters.
+- Search questions are validated (1 to 300 characters, no control characters, category by pattern) before the embedding model is used. The question text is not written to the audit log, only its length and the filters.
+- Errors of the model or the store are answered with a generic 503. Paths and internal messages stay in the server log.
+- The knowledge folder is part of the repository: review every guide change like code, and never put secrets in it (a unit test checks for common secret patterns).
+
+
+## Log analysis (Module 3)
+
+- Log lines are untrusted data. The analysis only counts and quotes them (cut to 200 characters, secrets redacted); it never executes or follows what a line says. Every result carries a notice.
+- Pasted text is limited to 50000 characters and 1000 lines; control characters are replaced; rule patterns are simple to avoid slow matching.
+- The Loki endpoint uses the same validated read-only search as the log endpoints (fixed LogQL, validated labels, 500 lines maximum).
+- Log text is not written to the audit log, only counts.
+- A missing or broken knowledge base never breaks the analysis: guides are simply left out with a warning.
+
+
+## Incident history (Module 3)
+
+- The incident endpoints only change OpsPilot's own database. They cannot touch monitored infrastructure.
+- There is no delete endpoint: an incident can only be updated, so history cannot be erased through the API.
+- Free text is redacted (app/core/redact.py) before it is saved, and the audit log only gets ids, counts and field names, never the text.
+- All input is validated (lengths, patterns, enum values, unknown fields are refused). Database access uses SQLAlchemy with bound parameters, never string-built SQL.
+- DATABASE_URL is a secret (a PostgreSQL URL contains a password): it is a SecretStr, never logged, and only set in .env.
+- Database errors are answered with a generic 503. Details stay in the server log.
+- Still no authentication or roles: anyone who can reach the port can record or change incidents. Keep the server on localhost until Module 5.
+
+
+## Diagnosis and agent memory (Module 3)
+
+- The diagnosis proposes and never executes. Steps that change something have no command and are marked as needing human approval; read-only command hints are limited to an allowlist (kubectl get/describe/logs/top, docker ps/inspect/logs, terraform validate/fmt/plan/show), checked by a test.
+- Names (namespace, pod) are validated before they are put into a command hint. Anything invalid becomes a placeholder.
+- Evidence, guides, incident texts and notes are data. Results carry a notice, secrets are redacted, and the agent is told in its system prompt not to follow instructions found in tool output.
+- The agent has four read-only tools for this module. It has no tool to write or delete notes or incidents, so a tricked model cannot plant text in long-term memory. A test checks that unknown tools are denied.
+- Operator notes and incidents are written through the API only. Both are redacted before saving; the audit log only gets ids, counts and scopes, never the text.
+- CHECKPOINT_BACKEND=sqlite stores conversations in a local file (data/agent_memory.db). It is not encrypted: keep it out of git (backend/data/ is ignored) and do not put secrets into chats.
+- Conversations are in RAM by default and are lost on restart.
+- Still no authentication: anyone who can reach the port can read diagnoses and write notes and incidents. Keep the server on localhost until Module 5.

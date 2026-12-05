@@ -111,3 +111,27 @@ Open one terminal per item, all with the virtual environment active in the backe
 
 Settings for all of this are in backend/.env.example. Copy it to backend/.env and fill in only what you need.
 Try the whole chain with: `Invoke-RestMethod "http://127.0.0.1:8000/api/v1/evidence/bundle?namespace=demo&application=demo-api&since_minutes=120"`
+
+
+## RAG dependencies (Module 3)
+
+`pip install -r requirements.txt` now also installs sentence-transformers (with torch) and chromadb. This is a large install
+(about 3 GB, 5 to 15 minutes). The embedding model (about 90 MB) is downloaded from Hugging Face on first use and cached
+in your user profile; after that RAG works offline. Check it with:
+
+    python -m app.rag.embed_check "pod keeps restarting" "CrashLoopBackOff container restarts" "chocolate cake recipe"
+
+
+## Incident database and agent memory (Module 3)
+
+`pip install -r requirements.txt` also installs SQLAlchemy (incident history and notes) and langgraph-checkpoint-sqlite
+(only used when CHECKPOINT_BACKEND=sqlite). Settings in backend/.env.example:
+
+    DATABASE_URL=sqlite:///data/opspilot.db
+    CHECKPOINT_BACKEND=memory
+    CHECKPOINT_PATH=data/agent_memory.db
+
+- Always start the server from the backend folder: the SQLite and ChromaDB paths are relative to it, and a start from another
+  folder creates a new, empty database.
+- To keep chat conversations after a restart set CHECKPOINT_BACKEND=sqlite in backend/.env.
+- Pin the final versions of a working setup with: `pip freeze | Out-File -Encoding ascii requirements-lock.txt`

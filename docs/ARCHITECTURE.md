@@ -43,7 +43,7 @@ metadata), not separate agents.
         llm/             factory.py (chat model), health.py (Ollama check)
         agent/           graph.py, state.py, prompts.py, runner.py, cli.py
         tools/           read_only.py, sample_data.py
-        memory/          (reserved for Module 3)
+        memory/          notes.py (operator notes: long-term memory)
       tests/
         unit/            fast tests with fake models
         integration/     tests that need a running Ollama
@@ -60,7 +60,7 @@ metadata), not separate agents.
 ## Planned (later modules)
 
 - Module 2: done (see Module 2 architecture below)
-- Module 3: ChromaDB RAG, persistent memory, log analysis
+- Module 3: done (see Module 3 architecture below)
 - Module 4: application registry, incidents, RCA, approvals, controlled remediation
 - Module 5: React dashboard, authentication, RBAC, Docker Compose, CI/CD
 
@@ -111,3 +111,33 @@ metadata), not separate agents.
 - Text that comes from outside (logs, events, GitHub names) is untrusted: cut to a safe length and secrets are redacted.
 - A partial answer is never hidden: sources that failed are listed in warnings.
 - The application registry is still sample data (app/tools/sample_data.py). Module 4 replaces it with a database.
+
+
+## Module 3 architecture
+
+    knowledge/*.md --ingest--> chunks --embeddings--> ChromaDB (data/chroma)
+                                                          |
+    pasted logs / Loki lines --> log analyzer (22 rules) -+--> guides (semantic search)
+                                                          |
+    Kubernetes + Prometheus + Loki --> evidence bundle ---+--> diagnosis engine
+                                                          |        |-- ranked causes, evidence, confidence
+    incident history (SQLAlchemy) <-- similar incidents --+        |-- plan: checks (read-only) + changes (approval)
+    operator notes   (SQLAlchemy) <-- notes --------------+        `-- never executes anything
+                                                          |
+    FastAPI: /knowledge /analysis /incidents /diagnosis /memory
+    Agent tools: search_knowledge, find_similar_incidents, run_diagnosis, recall_notes (read-only)
+
+    backend/app/
+      rag/        embeddings, loader, chunker, vector_store, ingest, search, service
+      analysis/   signatures (rules), log_analyzer, guides, catalog (causes and plans), diagnosis, pipeline
+      incidents/  models, store (SQLAlchemy)
+      memory/     notes (operator notes)
+      tools/      ops_tools (agent tools of Module 3)
+      agent/      checkpoint (memory or SQLite conversations)
+
+Design decisions:
+- Rules before language models: every diagnosis line can be traced to a log line, a pod status, an event or a metric.
+- One vocabulary: the ids of the log analysis rules name causes, guide queries and the problems of past incidents.
+- Retrieved text, logs, incident texts and notes are data. They carry a notice and are never followed as instructions.
+- The agent can read memory but not write it: notes are written by people only.
+- Helpers fail on their own: a missing knowledge base, incident database or notes store only adds a warning.

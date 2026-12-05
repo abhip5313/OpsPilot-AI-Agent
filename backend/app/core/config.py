@@ -82,6 +82,29 @@ class Settings(BaseSettings):
     otel_sample_ratio: float = Field(default=1.0, ge=0, le=1)
     otel_export_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
 
+    # ---- RAG (Module 3) ----
+    # The first use downloads the model (about 90 MB) from Hugging Face; later runs use the local cache.
+    embedding_model: str = Field(default="sentence-transformers/all-MiniLM-L6-v2", pattern=r"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?$")
+    embedding_device: str = Field(default="cpu", pattern=r"^(cpu|cuda|mps)$")
+    embedding_batch_size: int = Field(default=32, ge=1, le=256)
+    # Local ChromaDB folder (relative to the folder you start OpsPilot from; git-ignored as backend/data/).
+    vector_store_path: str = Field(default="data/chroma", min_length=1, max_length=300)
+    vector_collection: str = Field(default="knowledge", pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{2,62}$")
+    rag_chunk_max_chars: int = Field(default=1000, ge=200, le=4000)
+    rag_chunk_overlap_chars: int = Field(default=150, ge=0, le=2000)
+
+    # ---- Incident history ----
+    # SQLite file now (relative to the folder you start OpsPilot from, git-ignored as backend/data/).
+    # Later: postgresql+psycopg://user:password@host/dbname (put the password in .env only).
+    database_url: SecretStr = SecretStr("sqlite:///data/opspilot.db")
+
+    # ---- Agent memory ----
+    # memory: conversations live in RAM and are lost on restart.
+    # sqlite: conversations are saved in a local file (needs: pip install langgraph-checkpoint-sqlite).
+    # The file is not encrypted. Operator notes (long-term memory) are stored in DATABASE_URL.
+    checkpoint_backend: Literal["memory", "sqlite"] = "memory"
+    checkpoint_path: str = Field(default="data/agent_memory.db", min_length=1, max_length=300)
+
     @model_validator(mode="after")
     def _require_key_for_gemini(self) -> Self:
         """Fail fast at startup if Gemini is selected without an API key."""

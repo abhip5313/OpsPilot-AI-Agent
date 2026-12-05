@@ -66,3 +66,51 @@ Known limitations (planned):
 - The Real Estate application is not integrated yet: it is deployed and connected after Module 5, as planned.
 
 Next: Module 3 (RAG, memory and intelligence engine).
+
+
+## Module 3 progress (RAG, Memory and Intelligence Engine)
+
+Plan: embeddings (25), documents and chunking (26), ChromaDB store and ingestion (27), knowledge base content (28),
+semantic search API (29), log analysis (30), incident history (31), diagnosis engine (32), agent tools and persistent memory (33), sign-off (34).
+
+Done so far:
+- Step 25: Sentence Transformers embedding wrapper (lazy model load, validated input, normalized vectors) and a model check command
+- Step 26: knowledge file loader (safe: no symlinks, size limit, UTF-8 only) and heading-aware chunker with overlap; chunk_preview command
+- Step 27: local ChromaDB vector store (cosine, model guard, no telemetry), idempotent ingestion (fingerprints, safe replace, optional prune), ingest and ask commands
+- Step 28: knowledge base content in knowledge/ (13 troubleshooting guides: Kubernetes x6, Docker x3, GitHub Actions, Terraform x2, HTTP 500), format check test and live retrieval test
+- Step 29: read-only knowledge search API (/api/v1/knowledge/search and /stats): validated query, category filter, minimum score, secrets redacted, text cut, untrusted-data notice, lazy opening of model and store, 503 when the model or store is not ready
+- Step 30: rule-based log analysis (22 known-problem rules with severity, error and warning counts, clusters of similar errors, secrets redacted) linked to the knowledge guides; POST /api/v1/analysis/logs (pasted text) and GET /api/v1/analysis/applications/{id}/logs (Loki); a missing knowledge base only adds a warning
+- Step 31: incident history in a SQLAlchemy database (SQLite file now, PostgreSQL later by DATABASE_URL): record, list, read and update incidents (status life cycle, a resolved incident needs a resolution), secrets redacted, no delete, similar past incidents found by shared log-analysis problems (rule-based score); /api/v1/incidents endpoints
+- Step 32: rule-based diagnosis engine: ranked likely causes from pod status, events, metrics and logs (every cause with its evidence lines, confidence and guides), symptom handling, plan of read-only checks and approval-marked changes (never executed), similar past incidents and operator notes; GET /api/v1/diagnosis, POST /api/v1/diagnosis/logs, POST /api/v1/diagnosis/incident
+- Step 33: agent tools (search_knowledge, find_similar_incidents, run_diagnosis, recall_notes: read-only, outputs are data), operator notes as long-term memory (/api/v1/memory/notes, written by people, only read by the agent), optional persistent conversations (CHECKPOINT_BACKEND=sqlite)
+- Step 34: Module 3 end-to-end tests and sign-off documents
+
+
+## Module 3 completion (RAG, Memory and Intelligence Engine)
+
+Status: complete.
+
+What Module 3 delivers:
+- RAG: Sentence Transformers embeddings, document loader and heading-aware chunker, local ChromaDB store (cosine, model guard, idempotent ingestion), 13 troubleshooting guides (Kubernetes, Docker, CI/CD, Terraform, HTTP 500)
+- Read-only knowledge search API
+- Log analysis: 22 rules for known problems, error clusters, links from every problem to its guide
+- Incident history in a SQLAlchemy database (SQLite now, PostgreSQL by DATABASE_URL), similar past incidents
+- Diagnosis engine: evidence of the cluster (pods, events, metrics, logs) becomes ranked causes with evidence, guides and a plan
+- Agent memory: short-term (conversations per thread, optional SQLite persistence) and long-term (operator notes)
+- Four new read-only agent tools
+
+Questions that OpsPilot can now answer from real evidence (see the diagnosis of demo-api):
+- Why is my Kubernetes pod restarting? Why is my Docker container unhealthy? Why did my CI/CD pipeline fail?
+- Why does my application return HTTP 500? What caused the deployment failure?
+
+Known limitations (planned):
+- The diagnosis is rule based (22 known problems). The language model does not write it. A problem without a rule is not recognised.
+- Applications are still found by name (application or application-suffix). The application registry comes in Module 4.
+- Similar incidents are found by shared problem ids, not by the meaning of the text.
+- No migrations for the incident and notes tables (Alembic comes with PostgreSQL in Module 4).
+- Conversations are in RAM unless CHECKPOINT_BACKEND=sqlite is set; the file is not encrypted.
+- No authentication or roles on any endpoint, including incidents and notes (Module 5). Keep the server on localhost.
+- Nothing is executed: remediation plans are proposals. Approval workflow and controlled execution come in Module 4.
+- Docker evidence is not part of the diagnosis bundle yet (only Kubernetes, Prometheus and Loki); a Docker problem is recognised from logs.
+
+Next: Module 4 (multi-application autonomous operations).

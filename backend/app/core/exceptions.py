@@ -87,3 +87,22 @@ class GitHubRateLimitError(GitHubError):
 
 class GitHubRequestError(GitHubError):
     """GitHub rejected the request or returned an answer OpsPilot cannot use."""
+
+
+class RagError(OpsPilotError):
+    """Base class for knowledge base (RAG) errors."""
+
+
+class EmbeddingError(RagError):
+    """The embedding model could not be loaded or failed to embed text."""
+
+
+class VectorStoreError(RagError):
+    """The vector store (ChromaDB) failed or does not match the embedding model."""
+
+class IncidentStoreError(OpsPilotError):
+    """The incident database could not be opened or a database operation failed."""
+
+
+class MemoryStoreError(OpsPilotError):
+    """The notes database could not be opened or a notes operation failed."""

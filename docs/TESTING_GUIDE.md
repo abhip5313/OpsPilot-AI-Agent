@@ -27,6 +27,7 @@ Run all commands from the backend folder with the virtual environment active.
 | test_prometheus_live | kind cluster + `kubectl --context kind-local -n monitoring port-forward svc/prometheus 9090:9090` |
 | test_loki_live, test_loki_events_live | kind cluster + `kubectl --context kind-local -n monitoring port-forward svc/loki 3100:3100` |
 | test_github_live | Internet (public repository, no token, 60 requests per hour) |
+| test_rag_live, test_knowledge_live, test_knowledge_api_live, test_analysis_live | The embedding model (internet only for the first download, about 90 MB) |
 
 ## Notes
 
@@ -41,3 +42,21 @@ Run all commands from the backend folder with the virtual environment active.
 - "No module named app": you are not in the backend folder.
 - Loki live tests skip: the port-forward is closed. Open it again.
 - Collection errors that mention one missing name: a recent edit imported it from the wrong module. Read the last line of the error.
+
+## Module 3 test overview
+
+Unit tests (no network, no cluster; the real ChromaDB and SQLite run in temporary folders, a fake embedder replaces the model):
+
+    pytest tests\unit -q
+
+New in Module 3: test_vector_store, test_rag_ingest, test_knowledge_base, test_knowledge_search, test_knowledge_api,
+test_log_analyzer, test_analysis_api, test_incident_store, test_incidents_api, test_diagnosis, test_notes_store,
+test_memory_diagnosis_api, test_ops_tools, test_checkpoint (SQLite part is skipped if langgraph-checkpoint-sqlite is not installed),
+test_module3_flow (the whole story in one test).
+
+Live tests (the real embedding model; internet only for the first download):
+
+    pytest tests\integration\test_rag_live.py tests\integration\test_knowledge_live.py tests\integration\test_knowledge_api_live.py tests\integration\test_analysis_live.py tests\integration\test_module3_live.py -v
+
+If a live test fails because the right guide is not in the results, the wording of a rule query (analysis/signatures.py)
+or of a guide (knowledge/) needs a small change: it is not a code error.
