@@ -8,8 +8,9 @@ from fastapi.responses import JSONResponse
 from redis import RedisError
 from starlette.concurrency import run_in_threadpool
 
-from app.api.deps import EventSinkDep, SettingsDep
+from app.api.deps import EventSinkDep, RegistryStoreDep, SettingsDep
 from app.core.audit import audit_event
+from app.core.exceptions import RegistryStoreError
 from app.core.security import verify_github_signature
 from app.events.github import (
     InvalidPayloadError,
@@ -29,6 +30,7 @@ async def github_webhook(
     request: Request,
     settings: SettingsDep,
     sink: EventSinkDep,
+    registry: RegistryStoreDep,
     x_github_event: Annotated[str | None, Header()] = None,
     x_hub_signature_256: Annotated[str | None, Header()] = None,
     x_github_delivery: Annotated[str | None, Header()] = None,
@@ -62,7 +64,7 @@ async def github_webhook(
         raise HTTPException(status_code=400, detail="Body must be a JSON object")
 
     try:
-        event = parse_github_event(x_github_event, x_github_delivery, payload)
+        event = await run_in_threadpool(parse_github_event, x_github_event, x_github_delivery, payload, registry)
     except UnsupportedEventError:
         return JSONResponse(status_code=202, content={"status": "ignored", "reason": "unsupported event"})
     except UnknownApplicationError as exc:
@@ -70,6 +72,10 @@ async def github_webhook(
         return JSONResponse(status_code=202, content={"status": "ignored", "reason": "unknown application"})
     except InvalidPayloadError as exc:
         raise HTTPException(status_code=400, detail="Invalid payload") from exc
+    except RegistryStoreError as exc:
+        # 503 makes GitHub redeliver the event later instead of losing it.
+        audit_event("webhook_failed", source="github", reason="registry_unavailable")
+        raise HTTPException(status_code=503, detail="Application registry unavailable, retry later") from exc
 
     try:
         is_new = await run_in_threadpool(sink.publish, event)

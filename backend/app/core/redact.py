@@ -1,6 +1,7 @@
 """Remove likely secrets from text before it reaches API responses or the LLM."""
 
 import re
+from typing import Any
 
 REDACTED = "[REDACTED]"
 MAX_LINE_CHARS = 1000
@@ -30,3 +31,13 @@ def redact_secrets(text: str) -> str:
 def sanitize_log_line(line: str) -> str:
     """Cut a log line to a safe length, then redact secrets."""
     return redact_secrets(line[:MAX_LINE_CHARS])
+
+def redact_tree(value: Any) -> Any:
+    """Redact secrets in every text of a nested structure (dicts, lists, tuples). Other values stay as they are."""
+    if isinstance(value, str):
+        return redact_secrets(value)
+    if isinstance(value, (list, tuple)):
+        return [redact_tree(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): redact_tree(item) for key, item in value.items()}
+    return value

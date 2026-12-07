@@ -106,3 +106,35 @@ class IncidentStoreError(OpsPilotError):
 
 class MemoryStoreError(OpsPilotError):
     """The notes database could not be opened or a notes operation failed."""
+
+
+class RegistryStoreError(OpsPilotError):
+    """The application registry database could not be opened or a registry operation failed."""
+
+
+class ClusterNotConfiguredError(OpsPilotError):
+    """A cluster is not registered, or this server has no kubeconfig for its credentials_ref."""
+
+
+class AlertStoreError(OpsPilotError):
+    """The alert database could not be opened or a database operation failed."""
+
+
+class ApprovalStoreError(OpsPilotError):
+    """The approval database could not be opened or a database operation failed."""
+
+
+class AuditStoreError(OpsPilotError):
+    """The audit database could not be opened or a database operation failed."""
+
+
+class ExecutionStoreError(OpsPilotError):
+    """The execution database could not be opened or a database operation failed."""
+
+
+class VerificationStoreError(OpsPilotError):
+    """The verification database could not be opened or a database operation failed."""
+
+
+class AuthStoreError(OpsPilotError):
+    """The user database could not be opened or a database operation failed."""

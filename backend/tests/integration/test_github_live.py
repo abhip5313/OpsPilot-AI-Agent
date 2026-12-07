@@ -11,6 +11,7 @@ from app.integrations.github_reader import GitHubHttpReader
 pytestmark = pytest.mark.integration
 
 PUBLIC_REPOSITORY = "actions/checkout"
+RUNS_TO_TRY = 10  # the newest completed run can be one without jobs (for example a run that never started)
 
 
 @pytest.fixture
@@ -29,9 +30,15 @@ def test_public_repository_runs_are_found(reader: GitHubHttpReader) -> None:
 
 def test_public_run_jobs_are_found(reader: GitHubHttpReader) -> None:
     try:
-        runs = reader.list_runs(PUBLIC_REPOSITORY, status="completed", limit=1)
-        jobs = reader.list_jobs(PUBLIC_REPOSITORY, runs[0].run_id)
+        runs = reader.list_runs(PUBLIC_REPOSITORY, status="completed", limit=RUNS_TO_TRY)
+        assert runs
+        jobs: list = []
+        for run in runs:
+            jobs = reader.list_jobs(PUBLIC_REPOSITORY, run.run_id)
+            if jobs:
+                break
     except (GitHubUnavailableError, GitHubRateLimitError):
         pytest.skip("GitHub is not reachable or the rate limit is used up")
-    assert jobs
+    if not jobs:
+        pytest.skip(f"none of the newest {RUNS_TO_TRY} completed runs of {PUBLIC_REPOSITORY} has jobs")
     assert all(j.name for j in jobs)

@@ -22,6 +22,7 @@ from app.core.audit import audit_event
 from app.core.config import get_settings
 from app.events.k8s_events import pod_info_to_events
 from app.events.sink import EventSink, RedisEventSink
+from app.registry.store import RegistryStore, SqlRegistryStore
 from app.integrations.docker_reader import APPLICATION_LABEL
 from app.integrations.k8s_reader import to_pod_info
 
@@ -48,11 +49,15 @@ class KubernetesPodCollector:
         sink: EventSink,
         retry_seconds: float = 5.0,
         sleep: Callable[[float], None] = time.sleep,
+        registry: RegistryStore | None = None,
+        cluster_id: str | None = None,
     ) -> None:
         self._stream_factory = stream_factory
         self._sink = sink
         self._retry_seconds = retry_seconds
         self._sleep = sleep
+        self._registry = registry
+        self._cluster_id = cluster_id
 
     def handle(self, item: dict[str, Any]) -> int:
         """Process one watch item. Return how many new events were stored."""
@@ -66,7 +71,7 @@ class KubernetesPodCollector:
         uid = str(getattr(getattr(pod, "metadata", None), "uid", "") or "") or f"{info.namespace}.{info.name}"
 
         stored = 0
-        for event in pod_info_to_events(info, uid):
+        for event in pod_info_to_events(info, uid, self._registry, self._cluster_id):
             if self._sink.publish(event):
                 stored += 1
                 logger.info("Collected %s for %s (%s)", event.event_type, event.application_id, info.name)
@@ -150,7 +155,15 @@ def main() -> int:
     signal.signal(signal.SIGINT, request_stop)
     signal.signal(signal.SIGTERM, request_stop)
 
-    collector = KubernetesPodCollector(sdk_pod_stream(settings.kube_config_path, settings.kube_context), sink)
+    registry = SqlRegistryStore(settings.database_url.get_secret_value(), seed_demo=True)
+    collector = KubernetesPodCollector(
+        sdk_pod_stream(settings.kube_config_path, settings.kube_context),
+        sink,
+        registry=registry,
+        cluster_id=settings.collector_cluster_id,
+    )
+    if settings.collector_cluster_id:
+        logger.info("Only applications registered in cluster '%s' are collected", settings.collector_cluster_id)
     logger.info("Kubernetes pod collector started. Press Ctrl+C to stop.")
     collector.run_forever(should_stop=lambda: stopping)
     logger.info("Kubernetes pod collector stopped.")

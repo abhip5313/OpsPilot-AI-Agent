@@ -6,7 +6,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, Query
 
-from app.api.deps import GitHubReaderDep
+from app.api.deps import GitHubReaderDep, RegistryStoreDep
 from app.core.audit import audit_event
 from app.core.exceptions import (
     GitHubAuthError,
@@ -15,6 +15,7 @@ from app.core.exceptions import (
     GitHubRequestError,
     GitHubUnavailableError,
 )
+from app.core.exceptions import RegistryStoreError
 from app.events.github import UnknownApplicationError
 from app.integrations.github_ci import BRANCH_PATTERN, RUN_STATUS_PATTERN, pipeline_status, run_jobs
 from app.integrations.github_models import PipelineStatus, RunJobs
@@ -30,6 +31,8 @@ def _http_errors() -> Iterator[None]:
     """Turn GitHub integration errors into HTTP errors."""
     try:
         yield
+    except RegistryStoreError as exc:
+        raise HTTPException(status_code=503, detail="The registry database is not available") from exc
     except UnknownApplicationError as exc:
         raise HTTPException(status_code=404, detail="Application is not registered") from exc
     except ValueError as exc:
@@ -52,13 +55,14 @@ def _http_errors() -> Iterator[None]:
 def get_runs(
     application_id: ApplicationPath,
     reader: GitHubReaderDep,
+    registry: RegistryStoreDep,
     branch: Annotated[str | None, Query(pattern=BRANCH_PATTERN)] = None,
     status: Annotated[str | None, Query(pattern=RUN_STATUS_PATTERN)] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_RUNS)] = 20,
 ) -> PipelineStatus:
     """Recent GitHub Actions runs of one registered application (newest first)."""
     with _http_errors():
-        result = pipeline_status(reader, application_id, branch=branch, status=status, limit=limit)
+        result = pipeline_status(reader, application_id, branch=branch, status=status, limit=limit, registry=registry)
     audit_event(
         "cicd_runs_read",
         application=application_id,
@@ -75,9 +79,10 @@ def get_run_jobs(
     application_id: ApplicationPath,
     run_id: Annotated[int, Path(ge=1)],
     reader: GitHubReaderDep,
+    registry: RegistryStoreDep,
 ) -> RunJobs:
     """Jobs of one run (with failed step names) of a registered application."""
     with _http_errors():
-        result = run_jobs(reader, application_id, run_id)
+        result = run_jobs(reader, application_id, run_id, registry)
     audit_event("cicd_jobs_read", application=application_id, run_id=run_id, jobs=len(result.jobs))
     return result

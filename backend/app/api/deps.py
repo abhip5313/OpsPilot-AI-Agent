@@ -7,8 +7,20 @@ from langgraph.graph.state import CompiledStateGraph
 
 from app.core.config import Settings
 from app.events.sink import EventSink
+from app.alerts.store import AlertStore
+from app.approvals.service import ApprovalService
+from app.approvals.store import ApprovalStore
+from app.audit.store import AuditStore
+from app.remediation.executor import RemediationExecutor
+from app.remediation.store import ExecutionStore
+from app.reports.builder import IncidentReportBuilder
+from app.verification.service import RolloutVerifier
+from app.verification.store import VerificationStore
 from app.incidents.store import IncidentStore
 from app.memory.notes import NoteStore
+from app.registry.store import RegistryStore
+from app.integrations.cluster_readers import ClusterReaders
+from app.incidents.rca import IncidentAnalyzer
 from app.integrations.docker_reader import DockerReader
 from app.integrations.github_reader import GitHubReader
 from app.integrations.k8s_reader import K8sReader
@@ -88,3 +100,89 @@ def get_note_store(request: Request) -> NoteStore:
 
 
 NoteStoreDep = Annotated[NoteStore, Depends(get_note_store)]
+
+
+def get_registry_store(request: Request) -> RegistryStore:
+    """Return the application registry created with the application."""
+    return request.app.state.registry_store
+
+
+RegistryStoreDep = Annotated[RegistryStore, Depends(get_registry_store)]
+
+
+def get_cluster_readers(request: Request) -> ClusterReaders:
+    """Return the per-cluster readers created with the application."""
+    return request.app.state.cluster_readers
+
+
+ClusterReadersDep = Annotated[ClusterReaders, Depends(get_cluster_readers)]
+
+
+def get_incident_analyzer(request: Request) -> IncidentAnalyzer:
+    """Return the incident analyzer created with the application."""
+    return request.app.state.incident_analyzer
+
+
+IncidentAnalyzerDep = Annotated[IncidentAnalyzer, Depends(get_incident_analyzer)]
+
+
+def get_alert_store(request: Request) -> AlertStore:
+    """Return the alert store created with the application."""
+    return request.app.state.alert_store
+
+
+AlertStoreDep = Annotated[AlertStore, Depends(get_alert_store)]
+
+
+def get_approval_service(request: Request) -> ApprovalService:
+    """Return the approval service created with the application."""
+    return request.app.state.approval_service
+
+
+def get_approval_store(request: Request) -> ApprovalStore:
+    """Return the approval store created with the application."""
+    return request.app.state.approval_store
+
+
+def get_audit_store(request: Request) -> AuditStore:
+    """Return the audit store created with the application."""
+    return request.app.state.audit_store
+
+
+ApprovalServiceDep = Annotated[ApprovalService, Depends(get_approval_service)]
+ApprovalStoreDep = Annotated[ApprovalStore, Depends(get_approval_store)]
+AuditStoreDep = Annotated[AuditStore, Depends(get_audit_store)]
+
+
+def get_executor(request: Request) -> RemediationExecutor:
+    """Return the controlled executor created with the application."""
+    return request.app.state.executor
+
+
+def get_execution_store(request: Request) -> ExecutionStore:
+    """Return the execution store created with the application."""
+    return request.app.state.execution_store
+
+
+ExecutorDep = Annotated[RemediationExecutor, Depends(get_executor)]
+ExecutionStoreDep = Annotated[ExecutionStore, Depends(get_execution_store)]
+
+
+def get_verifier(request: Request) -> RolloutVerifier:
+    """Return the rollout verifier created with the application."""
+    return request.app.state.verifier
+
+
+def get_verification_store(request: Request) -> VerificationStore:
+    """Return the verification store created with the application."""
+    return request.app.state.verification_store
+
+
+def get_report_builder(request: Request) -> IncidentReportBuilder:
+    """Return the incident report builder created with the application."""
+    return request.app.state.report_builder
+
+
+VerifierDep = Annotated[RolloutVerifier, Depends(get_verifier)]
+VerificationStoreDep = Annotated[VerificationStore, Depends(get_verification_store)]
+ReportBuilderDep = Annotated[IncidentReportBuilder, Depends(get_report_builder)]

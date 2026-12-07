@@ -1,0 +1,48 @@
+# Write identity of the controlled executor of OpsPilot AI (Step 41).
+#
+# It is NOT the read-only reader. It can do exactly two things, and only in the namespaces below:
+#   get   a Deployment      (to check that it exists and is not paused)
+#   patch a Deployment      (a rollout restart is a patch of one annotation; a server-side dry run needs it too)
+# It cannot list, create or delete anything, cannot touch pods, nodes, Secrets or other namespaces.
+#
+# To allow another namespace, copy the Role and the RoleBinding and change the namespace (and add the
+# namespace to EXECUTOR_ALLOWED_NAMESPACES). Never use a ClusterRole for this account.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: opspilot-executor
+  namespace: opspilot-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: opspilot-executor
+  namespace: demo
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: opspilot-executor
+  namespace: demo
+subjects:
+  - kind: ServiceAccount
+    name: opspilot-executor
+    namespace: opspilot-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: opspilot-executor
+---
+# Long-lived token for local development (the kubeconfig made by scripts\make-executor-kubeconfig.ps1 uses it).
+apiVersion: v1
+kind: Secret
+metadata:
+  name: opspilot-executor-token
+  namespace: opspilot-system
+  annotations:
+    kubernetes.io/service-account.name: opspilot-executor
+type: kubernetes.io/service-account-token

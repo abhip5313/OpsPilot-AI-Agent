@@ -68,6 +68,10 @@ class EventWorker:
             moved += 1
         return moved
 
+    def is_idle(self) -> bool:
+        """True if nothing is waiting in the queue or being processed (events in the retry set are not counted)."""
+        return self._client.llen(QUEUE_KEY) == 0 and self._client.llen(PROCESSING_KEY) == 0
+
     def promote_due_retries(self) -> int:
         """Move retry entries whose time has come back to the queue."""
         due = self._client.zrangebyscore(RETRY_KEY, "-inf", self._clock())

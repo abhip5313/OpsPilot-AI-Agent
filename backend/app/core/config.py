@@ -49,6 +49,44 @@ class Settings(BaseSettings):
     event_dedup_ttl_seconds: int = Field(default=86400, ge=60)
     event_max_attempts: int = Field(default=3, ge=1, le=10)
     event_retry_base_seconds: float = Field(default=5.0, gt=0)
+    # Concurrency of the event worker (Step 43)
+    worker_concurrency: int = Field(default=4, ge=1, le=32)  # events processed at the same time
+    background_workers: int = Field(default=4, ge=1, le=64)  # alerts and analyses running at the same time
+    background_max_pending: int = Field(default=50, ge=1, le=10000)  # waiting jobs; when full the event thread does the job itself
+    worker_shutdown_seconds: int = Field(default=30, ge=1, le=300)  # how long a stop waits for running events and jobs
+    # Events about the same application and environment within this time join the same open incident.
+    incident_window_minutes: int = Field(default=15, ge=1, le=1440)
+    # Severity policy: the starting severity of a problem is raised in production, lowered in development and
+    # raised when a container restarts many times (see app/incidents/severity.py).
+    severity_policy_enabled: bool = True
+    # Alerts: kept in the database, written to the log, and sent to a webhook if ALERT_WEBHOOK_URL is set.
+    alerts_enabled: bool = True
+    alert_min_severity: Literal["critical", "high", "medium", "low"] = "high"
+    alert_webhook_url: SecretStr | None = None  # the URL of Slack, Discord or any service is a secret: never logged
+    alert_webhook_format: Literal["generic", "slack", "discord"] = "generic"
+    alert_webhook_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
+    # Approvals (Step 40): a request waits this long for a decision; an approval can be used this long (Step 41).
+    approval_ttl_minutes: int = Field(default=60, ge=1, le=1440)
+    approval_valid_minutes: int = Field(default=30, ge=1, le=240)
+    # Audit log in the database (Step 40): every audit record of the API and the worker is also kept in the table audit_log.
+    audit_db_enabled: bool = True
+    # Controlled executor (Step 41). OFF by default. It has its OWN kubeconfig per cluster, with write rights for
+    # ONE thing only (patch Deployments, see k8s/30-opspilot-executor-rbac.yaml). The key is the cluster id of the registry.
+    # There is no fallback to the read-only or the default kubeconfig.
+    executor_enabled: bool = False
+    executor_kubeconfigs: dict[str, str] = Field(default_factory=dict)
+    # Only these namespaces may be changed. Empty = every namespace except kube-system, kube-public and kube-node-lease.
+    executor_allowed_namespaces: list[str] = Field(default_factory=list)
+    # The same Deployment is not restarted again within this time (stops restart loops). 0 switches it off.
+    executor_cooldown_seconds: int = Field(default=300, ge=0, le=86400)
+    # Verification after a change (Step 42). It only READS the cluster (the read-only reader of the cluster).
+    verify_poll_seconds: int = Field(default=5, ge=1, le=60)  # pause between two looks while the rollout runs
+    verify_max_wait_seconds: int = Field(default=120, ge=0, le=600)  # a caller can never make the check wait longer
+    verify_auto_resolve: bool = True  # a verdict "resolved" also resolves the incident (a written resolution is kept)
+    # Automatic root cause analysis (read-only) when the worker opens an incident or finds a new problem in it.
+    rca_enabled: bool = True
+    rca_since_minutes: int = Field(default=30, ge=1, le=180)  # how far back logs and events are read
+    rca_min_interval_seconds: int = Field(default=60, ge=10, le=3600)  # at most one automatic analysis per incident in this time
 
     # ---- Kubernetes (read-only) ----
     # Path to the kubeconfig of the read-only opspilot-reader account.
@@ -56,6 +94,11 @@ class Settings(BaseSettings):
     kube_config_path: str | None = None
     kube_context: str | None = None
     kube_api_timeout_seconds: int = Field(default=10, ge=1, le=120)
+    # More clusters (Module 4): the NAME used as credentials_ref in the registry -> path of a read-only kubeconfig.
+    # In backend/.env as JSON on one line. The registry never stores a path, only the name.
+    kube_configs: dict[str, str] = Field(default_factory=dict)
+    # A collector that watches one cluster only: pods of applications registered in another cluster are ignored.
+    collector_cluster_id: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{1,40}$")
 
     # ---- Prometheus (read-only) ----
     # Reach it with: kubectl --context kind-local -n monitoring port-forward svc/prometheus 9090:9090
@@ -104,6 +147,28 @@ class Settings(BaseSettings):
     # The file is not encrypted. Operator notes (long-term memory) are stored in DATABASE_URL.
     checkpoint_backend: Literal["memory", "sqlite"] = "memory"
     checkpoint_path: str = Field(default="data/agent_memory.db", min_length=1, max_length=300)
+
+    # ---- Login and roles (Module 5) ----
+    # false: no login (local development and the tests). true: every API call except the probes, the login and the
+    # GitHub webhook needs a token. AUTH_JWT_SECRET (32+ characters, random) is then required: put it in .env only.
+    auth_enabled: bool = False
+    auth_jwt_secret: SecretStr | None = None
+    auth_token_minutes: int = Field(default=60, ge=5, le=1440)
+    auth_max_failures: int = Field(default=5, ge=3, le=20)  # failed logins of one user name before it is locked
+    auth_lockout_seconds: int = Field(default=300, ge=30, le=3600)
+    auth_allow_self_approval: bool = False  # false: the person who asked for a change can not approve it (four eyes)
+    # The first administrator is created at startup if there is no user yet. Remove both values afterwards.
+    auth_bootstrap_admin_username: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9._-]{1,39}$")
+    auth_bootstrap_admin_password: SecretStr | None = None
+
+    @model_validator(mode="after")
+    def _require_secret_for_auth(self) -> Self:
+        """Fail fast at startup if login is on without a strong signing secret."""
+        if self.auth_enabled:
+            secret = self.auth_jwt_secret.get_secret_value() if self.auth_jwt_secret else ""
+            if len(secret) < 32:
+                raise ValueError("AUTH_JWT_SECRET must have at least 32 characters when AUTH_ENABLED=true")
+        return self
 
     @model_validator(mode="after")
     def _require_key_for_gemini(self) -> Self:

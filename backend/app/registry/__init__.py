@@ -1,0 +1,1 @@
+"""Application registry: which clusters and applications OpsPilot watches (Module 4)."""

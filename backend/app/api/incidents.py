@@ -11,9 +11,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, Query
 
-from app.api.deps import IncidentStoreDep
+from app.api.deps import IncidentAnalyzerDep, IncidentStoreDep
 from app.core.audit import audit_event
-from app.core.exceptions import IncidentStoreError
+from app.core.exceptions import IncidentStoreError, RegistryStoreError
 from app.events.models import Environment
 from app.incidents.models import (
     APPLICATION_ID_PATTERN,
@@ -21,6 +21,8 @@ from app.incidents.models import (
     SIGNATURE_ID_PATTERN,
     Incident,
     IncidentCreate,
+    IncidentAnalysis,
+    IncidentEvent,
     IncidentPage,
     IncidentStatus,
     IncidentUpdate,
@@ -46,6 +48,8 @@ def _http_errors() -> Iterator[None]:
         raise HTTPException(status_code=422, detail="Invalid incident request") from exc
     except IncidentStoreError as exc:
         raise HTTPException(status_code=503, detail="The incident database is not available") from exc
+    except RegistryStoreError as exc:
+        raise HTTPException(status_code=503, detail="The registry database is not available") from exc
 
 
 @router.post("", response_model=Incident, status_code=201)
@@ -139,3 +143,44 @@ def similar_to_incident(
             limit=limit,
             exclude_id=incident.id,
         )
+
+@router.get("/{incident_id}/events", response_model=list[IncidentEvent])
+def list_incident_events(
+    incident_id: IncidentId,
+    store: IncidentStoreDep,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+) -> list[IncidentEvent]:
+    """The events that were correlated into this incident, oldest first."""
+    with _http_errors():
+        events = store.list_events(incident_id, limit)
+    if events is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    return events
+
+
+@router.post("/{incident_id}/analyze", response_model=IncidentAnalysis, status_code=201)
+def analyze_incident(incident_id: IncidentId, analyzer: IncidentAnalyzerDep) -> IncidentAnalysis:
+    """Run the root cause analysis of this incident now and keep the result.
+
+    Read-only: it reads pods, events, metrics and logs of the application. The plan only proposes, nothing is executed.
+    It can take several seconds. A problem with the analysis itself is returned as an analysis with status failed.
+    """
+    with _http_errors():
+        analysis = analyzer.analyze(incident_id, "manual")
+    if analysis is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    return analysis
+
+
+@router.get("/{incident_id}/analyses", response_model=list[IncidentAnalysis])
+def list_incident_analyses(
+    incident_id: IncidentId,
+    store: IncidentStoreDep,
+    limit: Annotated[int, Query(ge=1, le=50)] = 5,
+) -> list[IncidentAnalysis]:
+    """The root cause analyses of this incident, newest first."""
+    with _http_errors():
+        analyses = store.list_analyses(incident_id, limit)
+    if analyses is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    return analyses

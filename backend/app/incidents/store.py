@@ -12,7 +12,7 @@ import re
 import threading
 import uuid
 from collections.abc import Callable, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
 
@@ -30,6 +30,11 @@ from app.incidents.models import (
     IncidentPage,
     IncidentStatus,
     IncidentUpdate,
+    IncidentAnalysis,
+    IncidentEvent,
+    IncidentTrigger,
+    NewAnalysis,
+    RecordedEvent,
     SimilarIncident,
 )
 
@@ -37,6 +42,12 @@ T = TypeVar("T")
 
 MAX_PAGE = 100
 MAX_SIMILAR = 10
+MAX_SIGNATURES = 10
+MAX_FINDINGS = 20
+MAX_EVENT_PAGE = 200
+MIN_WINDOW_SECONDS = 60
+MAX_WINDOW_SECONDS = 86_400
+SEVERITY_ORDER = {"low": 0, "medium": 1, "high": 2, "critical": 3}
 MAX_SIMILARITY_SCAN = 500
 SAME_PROBLEMS_WEIGHT = 0.7
 SAME_APPLICATION_BONUS = 0.2
@@ -75,6 +86,16 @@ class IncidentStore(Protocol):
         exclude_id: str | None = None,
     ) -> list[SimilarIncident]: ...
 
+    def record_event(self, trigger: IncidentTrigger, window_seconds: int) -> RecordedEvent: ...
+
+    def list_events(self, incident_id: str, limit: int = 100) -> list[IncidentEvent] | None: ...
+
+    def save_analysis(
+        self, incident_id: str, data: NewAnalysis, root_cause: str | None = None
+    ) -> IncidentAnalysis | None: ...
+
+    def list_analyses(self, incident_id: str, limit: int = 10) -> list[IncidentAnalysis] | None: ...
+
     def close(self) -> None: ...
 
 
@@ -103,6 +124,71 @@ class IncidentRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class IncidentEventRow(Base):
+    """Table incident_events: which events were correlated into which incident (one row per event id)."""
+
+    __tablename__ = "incident_events"
+
+    event_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    incident_id: Mapped[str] = mapped_column(String(36), index=True)
+    event_type: Mapped[str] = mapped_column(String(64))
+    source: Mapped[str] = mapped_column(String(16))
+    signature_id: Mapped[str] = mapped_column(String(40))
+    severity: Mapped[str] = mapped_column(String(16))
+    cause_rank: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class IncidentAnalysisRow(Base):
+    """Table incident_analyses: every root cause analysis of an incident, with the full diagnosis as JSON."""
+
+    __tablename__ = "incident_analyses"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    incident_id: Mapped[str] = mapped_column(String(36), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    trigger: Mapped[str] = mapped_column(String(8))
+    status: Mapped[str] = mapped_column(String(24))
+    root_cause_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    confidence: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    summary: Mapped[str] = mapped_column(Text)
+    diagnosis: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
+
+def _redact_tree(value: Any) -> Any:
+    """Redact secrets in every text of a nested structure (the diagnosis contains evidence lines from logs)."""
+    if isinstance(value, str):
+        return redact_secrets(value)
+    if isinstance(value, list):
+        return [_redact_tree(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _redact_tree(item) for key, item in value.items()}
+    return value
+
+
+def _to_analysis(row: IncidentAnalysisRow) -> IncidentAnalysis:
+    return IncidentAnalysis(
+        id=row.id,
+        incident_id=row.incident_id,
+        created_at=_aware(row.created_at),
+        trigger=row.trigger,
+        status=row.status,
+        root_cause_id=row.root_cause_id,
+        confidence=row.confidence,
+        summary=row.summary,
+        diagnosis=row.diagnosis,
+        error=row.error,
+    )
+
+
+def _count_events(session: Session, incident_id: str) -> int:
+    count = session.scalar(
+        select(func.count()).select_from(IncidentEventRow).where(IncidentEventRow.incident_id == incident_id)
+    )
+    return count or 0
 
 
 def _aware(value: datetime) -> datetime:
@@ -146,6 +232,7 @@ class SqlIncidentStore:
         self._engine = create_engine(self._url, **options)
         self._sessions = sessionmaker(self._engine, expire_on_commit=False)
         self._ready = False
+        self._record_lock = threading.Lock()
         self._lock = threading.Lock()
 
     # ---- internals ----
@@ -320,3 +407,214 @@ class SqlIncidentStore:
     def close(self) -> None:
         """Release the database connections."""
         self._engine.dispose()
+
+    # ---- root cause analyses ----
+
+    def save_analysis(
+        self, incident_id: str, data: NewAnalysis, root_cause: str | None = None
+    ) -> IncidentAnalysis | None:
+        """Keep one analysis of an incident. None if the incident does not exist.
+
+        If root_cause is given and the incident has none yet, it is written to the incident. A root cause that a
+        person wrote is never replaced. updated_at of the incident is not changed, so analysing does not extend
+        the time in which new events join the incident. Secrets in the diagnosis are redacted.
+        """
+        now = datetime.now(timezone.utc)
+
+        def action(session: Session) -> IncidentAnalysis | None:
+            incident = session.scalars(select(IncidentRow).where(IncidentRow.id == incident_id)).first()
+            if incident is None:
+                return None
+            if root_cause and not incident.root_cause:
+                incident.root_cause = redact_secrets(root_cause)[:2000]
+            row = IncidentAnalysisRow(
+                id=str(uuid.uuid4()),
+                incident_id=incident_id,
+                created_at=now,
+                trigger=data.trigger,
+                status=data.status,
+                root_cause_id=data.root_cause_id,
+                confidence=data.confidence,
+                summary=redact_secrets(data.summary),
+                diagnosis=_redact_tree(data.diagnosis) if data.diagnosis is not None else None,
+                error=data.error,
+            )
+            session.add(row)
+            session.flush()
+            return _to_analysis(row)
+
+        return self._run(action)
+
+    def list_analyses(self, incident_id: str, limit: int = 10) -> list[IncidentAnalysis] | None:
+        """The analyses of an incident, newest first. None if the incident does not exist.
+
+        Raises:
+            ValueError: limit is not 1 to 50.
+        """
+        if not 1 <= limit <= 50:
+            raise ValueError("limit must be between 1 and 50")
+
+        def action(session: Session) -> list[IncidentAnalysis] | None:
+            incident = session.scalars(select(IncidentRow).where(IncidentRow.id == incident_id)).first()
+            if incident is None:
+                return None
+            rows = session.scalars(
+                select(IncidentAnalysisRow)
+                .where(IncidentAnalysisRow.incident_id == incident_id)
+                .order_by(IncidentAnalysisRow.created_at.desc(), IncidentAnalysisRow.id.desc())
+                .limit(limit)
+            ).all()
+            return [_to_analysis(item) for item in rows]
+
+        return self._run(action)
+
+    # ---- events become incidents ----
+
+    def record_event(self, trigger: IncidentTrigger, window_seconds: int) -> RecordedEvent:
+        """Record a problem event in the open incident of its application and environment, or open a new one.
+
+        Correlation rule: an incident that is open or investigating, of the same application and environment, that
+        was last changed less than window_seconds ago, takes the event. Resolved incidents are never reused.
+        Adding an event can add its problem and finding (at most 10 and 20 per incident), raise the severity and,
+        if the event is a stronger cause than the ones seen so far, replace the title.
+
+        The same event id twice (a retry after a crash) changes nothing and is reported as a duplicate. The
+        find-or-create runs under a lock, so concurrent threads never open two incidents for one problem. Several
+        worker processes need a database lock instead (PostgreSQL); run one worker for now.
+
+        Raises:
+            ValueError: window_seconds is not 60 to 86400.
+        """
+        if not MIN_WINDOW_SECONDS <= window_seconds <= MAX_WINDOW_SECONDS:
+            raise ValueError(f"window_seconds must be between {MIN_WINDOW_SECONDS} and {MAX_WINDOW_SECONDS}")
+        now = datetime.now(timezone.utc)
+        cutoff = now - timedelta(seconds=window_seconds)
+
+        def action(session: Session) -> RecordedEvent:
+            seen = session.get(IncidentEventRow, trigger.event_id)
+            if seen is not None:
+                known = session.scalars(select(IncidentRow).where(IncidentRow.id == seen.incident_id)).first()
+                if known is not None:
+                    return RecordedEvent(
+                        incident=_to_incident(known),
+                        created=False,
+                        duplicate=True,
+                        event_count=_count_events(session, known.id),
+                    )
+
+            row = session.scalars(
+                select(IncidentRow)
+                .where(
+                    IncidentRow.application_id == trigger.application_id,
+                    IncidentRow.environment == trigger.environment,
+                    IncidentRow.status.in_([IncidentStatus.OPEN.value, IncidentStatus.INVESTIGATING.value]),
+                    IncidentRow.updated_at >= cutoff,
+                )
+                .order_by(IncidentRow.seq.desc())
+            ).first()
+            finding = redact_secrets(trigger.finding)
+            created = row is None
+            new_problem = True
+            severity_raised = False
+            previous_severity: str | None = None
+            if row is None:
+                row = IncidentRow(
+                    id=str(uuid.uuid4()),
+                    title=redact_secrets(trigger.title),
+                    application_id=trigger.application_id,
+                    environment=trigger.environment,
+                    namespace=trigger.namespace,
+                    severity=trigger.severity,
+                    status=IncidentStatus.OPEN.value,
+                    summary=finding,
+                    signature_ids=[trigger.signature_id],
+                    findings=[finding],
+                    root_cause=None,
+                    resolution=None,
+                    created_at=now,
+                    updated_at=now,
+                    resolved_at=None,
+                )
+                session.add(row)
+            else:
+                signature_ids = list(row.signature_ids or [])
+                new_problem = trigger.signature_id not in signature_ids and len(signature_ids) < MAX_SIGNATURES
+                if trigger.signature_id not in signature_ids and len(signature_ids) < MAX_SIGNATURES:
+                    signature_ids.append(trigger.signature_id)
+                findings = list(row.findings or [])
+                if finding not in findings and len(findings) < MAX_FINDINGS:
+                    findings.append(finding)
+                row.signature_ids = signature_ids  # new lists, so the JSON change is saved
+                row.findings = findings
+                if SEVERITY_ORDER.get(trigger.severity, 0) > SEVERITY_ORDER.get(row.severity, 0):
+                    previous_severity = row.severity
+                    severity_raised = True
+                    row.severity = trigger.severity
+                top_rank = session.scalar(
+                    select(func.max(IncidentEventRow.cause_rank)).where(IncidentEventRow.incident_id == row.id)
+                )
+                if top_rank is None or trigger.cause_rank > top_rank:
+                    row.title = redact_secrets(trigger.title)
+                if trigger.namespace and not row.namespace:
+                    row.namespace = trigger.namespace
+                row.updated_at = now
+            session.flush()
+            session.add(
+                IncidentEventRow(
+                    event_id=trigger.event_id,
+                    incident_id=row.id,
+                    event_type=trigger.event_type,
+                    source=trigger.source,
+                    signature_id=trigger.signature_id,
+                    severity=trigger.severity,
+                    cause_rank=trigger.cause_rank,
+                    created_at=now,
+                )
+            )
+            session.flush()
+            return RecordedEvent(
+                incident=_to_incident(row),
+                created=created,
+                new_problem=new_problem,
+                severity_raised=severity_raised,
+                previous_severity=previous_severity,
+                duplicate=False,
+                event_count=_count_events(session, row.id),
+            )
+
+        with self._record_lock:
+            return self._run(action)
+
+    def list_events(self, incident_id: str, limit: int = 100) -> list[IncidentEvent] | None:
+        """The events of an incident, oldest first. None if the incident does not exist.
+
+        Raises:
+            ValueError: limit is not 1 to 200.
+        """
+        if not 1 <= limit <= MAX_EVENT_PAGE:
+            raise ValueError(f"limit must be between 1 and {MAX_EVENT_PAGE}")
+
+        def action(session: Session) -> list[IncidentEvent] | None:
+            incident = session.scalars(select(IncidentRow).where(IncidentRow.id == incident_id)).first()
+            if incident is None:
+                return None
+            rows = session.scalars(
+                select(IncidentEventRow)
+                .where(IncidentEventRow.incident_id == incident_id)
+                .order_by(IncidentEventRow.created_at, IncidentEventRow.event_id)
+                .limit(limit)
+            ).all()
+            return [
+                IncidentEvent(
+                    event_id=item.event_id,
+                    event_type=item.event_type,
+                    source=item.source,
+                    signature_id=item.signature_id,
+                    severity=item.severity,
+                    cause_rank=item.cause_rank,
+                    created_at=_aware(item.created_at),
+                )
+                for item in rows
+            ]
+
+        return self._run(action)

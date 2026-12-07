@@ -1,0 +1,39 @@
+# Web API
+fastapi>=0.115
+uvicorn[standard]>=0.30
+httpx>=0.27
+
+# Validation and settings
+pydantic>=2.7,<3
+pydantic-settings>=2.3,<3
+
+# Agent framework
+langchain>=1.0
+langgraph>=1.0
+langchain-ollama>=1.0
+
+# Event queue
+redis>=5.0,<7
+
+# Docker integration (read-only)
+docker>=7.1,<8
+
+# Kubernetes integration (read-only)
+kubernetes>=31,<40
+
+# Tracing (OpenTelemetry, opt-in)
+opentelemetry-sdk>=1.45,<2
+opentelemetry-exporter-otlp-proto-http>=1.45,<2
+opentelemetry-instrumentation-fastapi>=0.66b0
+opentelemetry-instrumentation-httpx>=0.66b0
+
+
+# RAG (Module 3)
+sentence-transformers>=6.3,<7
+chromadb>=1.5,<2
+
+# Incident history database (Module 3; SQLite now, PostgreSQL later)
+sqlalchemy>=2.0,<3
+
+# Persistent conversations (only used with CHECKPOINT_BACKEND=sqlite)
+langgraph-checkpoint-sqlite>=2.0

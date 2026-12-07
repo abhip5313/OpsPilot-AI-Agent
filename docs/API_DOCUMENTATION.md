@@ -325,3 +325,108 @@ Operator notes: long-term memory that people write and the agent only reads (too
 - DELETE /api/v1/memory/notes/{id}: forget one note (204, or 404)
 
 Errors: 422 invalid input, 503 the notes database is not available.
+
+
+## Registry endpoints (Module 4)
+
+Register the clusters and applications OpsPilot watches. These endpoints only change OpsPilot's own database. There is still no authentication: keep the server on localhost.
+
+| Method and path | What it does |
+|---|---|
+| POST /api/v1/clusters | Register a cluster: id, name, kind (kind, minikube, other), description, credentials_ref (the NAME of a kubeconfig, never a path). 409 if the id exists. |
+| GET /api/v1/clusters | All clusters. |
+| GET /api/v1/clusters/{cluster_id} | One cluster (404 if unknown). |
+| POST /api/v1/applications | Register an application: id, name, environment (development, staging, production), cluster_id, namespace, optional repository (owner/name) and runtime. 422 if the cluster is not registered, 409 if the id exists. |
+| GET /api/v1/applications | List, ordered by id. Filters: environment, cluster_id, active_only, limit (1 to 100), offset. |
+| GET /api/v1/applications/{application_id} | One application (404 if unknown). |
+| PATCH /api/v1/applications/{application_id} | Change the fields you send (not the id). repository and runtime can be null. active=false stops watching. |
+
+There is no DELETE: history must stay.
+
+Example:
+
+    curl -X POST http://localhost:8000/api/v1/applications -H "Content-Type: application/json" -d "{\"id\":\"shop-api\",\"name\":\"Shop API\",\"environment\":\"staging\",\"cluster_id\":\"kind-local\",\"namespace\":\"shop\"}"
+
+
+## Cluster status endpoint (Module 4)
+
+| Method and path | What it does |
+|---|---|
+| GET /api/v1/clusters/{cluster_id}/status | Read-only check: can OpsPilot reach the cluster with its kubeconfig? Returns reachable, namespaces (count) and a short detail. 404 for an unregistered cluster. The cluster error itself is never shown. |
+
+A cluster with no credentials_ref (or "default") uses KUBE_CONFIG_PATH. For another cluster set credentials_ref to a name and map the name to a read-only kubeconfig in backend/.env, as JSON on one line:
+
+    KUBE_CONFIGS={"minikube": "C:/projects/opspilot-ai/secrets/minikube.yaml"}
+
+To run a collector for one cluster only, set KUBE_CONFIG_PATH of that cluster and COLLECTOR_CLUSTER_ID=<cluster id>.
+
+
+## Incidents created from events (Module 4)
+
+With EVENT_BACKEND=redis, the collectors and the GitHub webhook put events in the queue and the worker (`python -m app.worker`) turns problem events into incidents. Nothing is created with EVENT_BACKEND=memory (there is no worker).
+
+| Method and path | What it does |
+|---|---|
+| GET /api/v1/incidents/{incident_id}/events | The events that were correlated into the incident, oldest first (event id, type, source, problem id, severity, cause rank, time). 404 if unknown. |
+
+Which events become incidents: k8s.container_oom_killed, k8s.crash_loop_back_off, k8s.image_pull_failed, k8s.container_config_error, k8s.pod_failed, docker.container_oom, docker.container_died (exit code not 0), docker.container_unhealthy and github.workflow_run with a failed conclusion. Pushes, pull requests, started or healthy containers and successful pipelines are ignored.
+
+Correlation: an incident that is open or investigating, of the same application and environment, that changed less than INCIDENT_WINDOW_MINUTES ago takes the new event. Resolved incidents are never reused: a new problem after the fix is a new incident.
+
+
+## Incident analysis endpoints (Module 4)
+
+| Method and path | What it does |
+|---|---|
+| POST /api/v1/incidents/{incident_id}/analyze | Run the root cause analysis now (read-only, can take several seconds) and keep it. Returns the analysis: status (problem_found, no_problem_found, no_data, failed), root_cause_id, confidence, summary and the full diagnosis (causes with evidence, remediation plan, similar incidents). 404 if the incident does not exist. |
+| GET /api/v1/incidents/{incident_id}/analyses | The analyses of the incident, newest first (limit 1 to 50, default 5). |
+
+The worker runs the same analysis automatically (RCA_ENABLED, RCA_SINCE_MINUTES, RCA_MIN_INTERVAL_SECONDS in backend/.env). The plan in the diagnosis only proposes. Steps of kind change need human approval and are never executed by this endpoint.
+
+
+## Alert endpoints (Module 4)
+
+| Method and path | What it does |
+|---|---|
+| GET /api/v1/alerts | Alerts, newest first. Filters: status (new, acknowledged), severity (critical, high, medium, low), incident_id. limit 1 to 100 (default 50), offset. Returns total, count and items. |
+| GET /api/v1/alerts/{alert_id} | One alert: kind (incident_opened, severity_raised), severity, title, message, status, acknowledged_at and delivery per channel (sent or failed). 404 if it does not exist. |
+| POST /api/v1/alerts/{alert_id}/acknowledge | Mark the alert as seen. Doing it again changes nothing. It only changes OpsPilot's own record. |
+
+Settings (backend/.env): SEVERITY_POLICY_ENABLED, ALERTS_ENABLED, ALERT_MIN_SEVERITY, ALERT_WEBHOOK_URL, ALERT_WEBHOOK_FORMAT, ALERT_WEBHOOK_TIMEOUT_SECONDS.
+
+
+## Approval endpoints (Module 4)
+
+| Method and path | What it does |
+|---|---|
+| POST /api/v1/incidents/{incident_id}/approvals | Ask for approval of one change. Body: deployment (a Kubernetes name), reason, requested_by, optional action_type (only rollout_restart). 201 with the approval. 404 unknown incident, 409 incident resolved, application not registered or not active, or the same request is already waiting. |
+| GET /api/v1/approvals | Approvals, newest first. Filters: status (pending, approved, rejected, expired, used), incident_id, application_id. limit 1 to 100, offset. |
+| GET /api/v1/approvals/{approval_id} | One approval with its status, expires_at, decided_by, valid_until and used_at. |
+| POST /api/v1/approvals/{approval_id}/approve | Body: decided_by, optional comment. Approves a request that is waiting. Nothing is executed. 409 if it is not waiting any more or has expired. |
+| POST /api/v1/approvals/{approval_id}/reject | Body: decided_by, comment (required). Rejects a request that is waiting. |
+| GET /api/v1/audit | Audit records, newest first. Filters: event, incident_id, application_id. limit 1 to 200, offset. Read-only. |
+
+Settings (backend/.env): APPROVAL_TTL_MINUTES, APPROVAL_VALID_MINUTES, AUDIT_DB_ENABLED.
+
+
+## Execution endpoints (Module 4)
+
+| Method and path | What it does |
+|---|---|
+| POST /api/v1/approvals/{approval_id}/dry-run | Body: executed_by, confirm_deployment (the Deployment name again). Runs every check and a server-side dry run. Changes nothing, spends nothing. 200 with the saved attempt (status dry_run_ok). |
+| POST /api/v1/approvals/{approval_id}/execute | Same body. Makes the change once. 200 with the saved attempt (status succeeded, restarted_at). 404 unknown approval, 409 a rule refused it (the code is in detail), 502 the cluster rejected the dry run or the change. |
+| GET /api/v1/executions | Every attempt, newest first. Filters: approval_id, incident_id, application_id, status (refused, dry_run_ok, dry_run_failed, succeeded, failed), mode (dry_run, execute). limit 1 to 100, offset. |
+| GET /api/v1/executions/{execution_id} | One attempt: code, message, executed_by, the Deployment as it was before. |
+
+Settings (backend/.env): EXECUTOR_ENABLED (default false), EXECUTOR_KUBECONFIGS, EXECUTOR_ALLOWED_NAMESPACES, EXECUTOR_COOLDOWN_SECONDS.
+
+## Verification and report endpoints (Module 4)
+
+| Endpoint | What it does |
+| --- | --- |
+| POST /api/v1/executions/{execution_id}/verify | Body: verified_by (name) and wait_seconds (0 to 600, default 0). Reads the cluster with the read-only reader and saves a verdict (resolved, not_resolved, pending, unknown) with what the pods looked like. A verdict resolved also resolves the incident. 200 with the saved verification, 404 unknown execution, 409 the execution is not a successful real change (code in detail). |
+| GET /api/v1/verifications | Newest first. Filters: execution_id, incident_id, application_id, verdict. limit 1 to 100, offset. |
+| GET /api/v1/verifications/{verification_id} | One verification with its observation (replicas and pods). |
+| GET /api/v1/incidents/{incident_id}/report | The incident report as JSON: incident, outcome, root cause, events, approvals, executions, verifications, timeline, audit_records. format=markdown returns text/markdown. 404 unknown incident. |
+
+Settings (backend/.env): VERIFY_POLL_SECONDS (default 5), VERIFY_MAX_WAIT_SECONDS (default 120), VERIFY_AUTO_RESOLVE (default true).

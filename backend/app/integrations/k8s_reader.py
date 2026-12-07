@@ -7,6 +7,7 @@ that creates, changes, restarts or deletes anything. The cluster-side account
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+import threading
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -213,20 +214,27 @@ class KubernetesSdkReader:
         self._timeout = timeout_seconds
         self._api_factory = api_factory or self._default_api_factory
         self._apis: tuple[Any, Any] | None = None
+        self._apis_lock = threading.Lock()  # several event threads read with this reader at the same time (Step 43)
 
     def _default_api_factory(self) -> tuple[Any, Any]:
         api_client = config.new_client_from_config(config_file=self._config_path, context=self._context)
         return client.CoreV1Api(api_client), client.AppsV1Api(api_client)
 
+    def _api_pair(self) -> tuple[Any, Any]:
+        with self._apis_lock:
+            if self._apis is None:
+                self._apis = self._api_factory()
+            return self._apis
+
+    def _reset_apis(self) -> None:
+        with self._apis_lock:
+            self._apis = None
+
     def _core(self) -> Any:
-        if self._apis is None:
-            self._apis = self._api_factory()
-        return self._apis[0]
+        return self._api_pair()[0]
 
     def _apps(self) -> Any:
-        if self._apis is None:
-            self._apis = self._api_factory()
-        return self._apis[1]
+        return self._api_pair()[1]
 
     @contextmanager
     def _errors(self, what: str = "resource") -> Iterator[None]:
@@ -240,10 +248,10 @@ class KubernetesSdkReader:
                 raise KubernetesForbiddenError(f"Kubernetes denied access to {what}") from exc
             if exc.status == 400:
                 raise KubernetesRequestError(f"Kubernetes rejected the request for {what}") from exc
-            self._apis = None
+            self._reset_apis()
             raise KubernetesUnavailableError(f"Kubernetes API error {exc.status}") from exc
         except (ConfigException, HTTPError, OSError) as exc:
-            self._apis = None  # reload the kubeconfig next time (the cluster port may have changed)
+            self._reset_apis()  # reload the kubeconfig next time (the cluster port may have changed)
             raise KubernetesUnavailableError(f"Kubernetes request failed: {type(exc).__name__}") from exc
 
     def list_namespaces(self) -> list[NamespaceInfo]:

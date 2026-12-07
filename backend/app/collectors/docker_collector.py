@@ -20,6 +20,7 @@ from app.core.audit import audit_event
 from app.core.config import get_settings
 from app.events.docker_events import docker_event_to_ops_event
 from app.events.sink import EventSink, RedisEventSink
+from app.registry.store import RegistryStore, SqlRegistryStore
 
 logger = logging.getLogger("opspilot.collector")
 
@@ -37,12 +38,14 @@ class DockerEventCollector:
         sink: EventSink,
         retry_seconds: float = 5.0,
         sleep: Callable[[float], None] = time.sleep,
+        registry: RegistryStore | None = None,
     ) -> None:
         self._stream_factory = stream_factory
         self._sink = sink
         self._retry_seconds = retry_seconds
         self._sleep = sleep
         self._cursor: int | None = None
+        self._registry = registry
 
     @property
     def cursor(self) -> int | None:
@@ -57,7 +60,7 @@ class DockerEventCollector:
             # and deduplication drops anything that was already stored.
             self._cursor = event_time if self._cursor is None else max(self._cursor, event_time)
 
-        event = docker_event_to_ops_event(raw)
+        event = docker_event_to_ops_event(raw, self._registry)
         if event is None:
             return False
         stored = self._sink.publish(event)
@@ -124,7 +127,8 @@ def main() -> int:
     signal.signal(signal.SIGINT, request_stop)
     signal.signal(signal.SIGTERM, request_stop)
 
-    collector = DockerEventCollector(sdk_event_stream(), sink)
+    registry = SqlRegistryStore(settings.database_url.get_secret_value(), seed_demo=True)
+    collector = DockerEventCollector(sdk_event_stream(), sink, registry=registry)
     logger.info("Docker event collector started. Press Ctrl+C to stop.")
     collector.run_forever(should_stop=lambda: stopping)
     logger.info("Docker event collector stopped.")

@@ -6,6 +6,7 @@ from pydantic import ValidationError
 
 from app.core.exceptions import OpsPilotError
 from app.events.identification import identify_application_by_repository
+from app.registry.store import RegistryStore
 from app.events.models import EventSource, OpsEvent, Severity
 
 SUPPORTED_EVENTS: frozenset[str] = frozenset({"push", "pull_request", "workflow_run"})
@@ -84,7 +85,12 @@ def _workflow_run_data(payload: dict[str, Any]) -> tuple[dict[str, Any], Severit
     return data, severity
 
 
-def parse_github_event(event_name: str, delivery_id: str, payload: dict[str, Any]) -> OpsEvent:
+def parse_github_event(
+    event_name: str,
+    delivery_id: str,
+    payload: dict[str, Any],
+    registry: RegistryStore | None = None,
+) -> OpsEvent:
     """Build a normalized OpsEvent from a GitHub webhook.
 
     Raises:
@@ -99,7 +105,7 @@ def parse_github_event(event_name: str, delivery_id: str, payload: dict[str, Any
     if not isinstance(repository, str) or not repository:
         raise InvalidPayloadError("payload has no repository.full_name")
 
-    application = identify_application_by_repository(repository)
+    application = identify_application_by_repository(repository, registry)
     if application is None:
         raise UnknownApplicationError(repository)
 

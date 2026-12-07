@@ -6,6 +6,7 @@ from typing import Any
 from pydantic import TypeAdapter, ValidationError
 
 from app.events.identification import identify_application_by_id
+from app.registry.store import RegistryStore
 from app.events.models import EventSource, OpsEvent, Severity
 from app.integrations.docker_reader import APPLICATION_LABEL
 from app.tools.read_only import ApplicationId
@@ -65,7 +66,7 @@ def _classify(action: str, attributes: dict[str, Any]) -> tuple[str, Severity, i
     return None
 
 
-def docker_event_to_ops_event(raw: dict[str, Any]) -> OpsEvent | None:
+def docker_event_to_ops_event(raw: dict[str, Any], registry: RegistryStore | None = None) -> OpsEvent | None:
     """Build an OpsEvent from one raw Docker event, or None if it should be ignored.
 
     Ignored: other event types, uninteresting actions, containers without a valid
@@ -89,7 +90,7 @@ def docker_event_to_ops_event(raw: dict[str, Any]) -> OpsEvent | None:
     application_id = _application_id(attributes.get(APPLICATION_LABEL))
     if application_id is None:
         return None
-    application = identify_application_by_id(application_id)
+    application = identify_application_by_id(application_id, registry)
     if application is None:
         return None
 

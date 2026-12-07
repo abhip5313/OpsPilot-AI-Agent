@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
@@ -103,3 +103,76 @@ class SimilarIncident(BaseModel):
     incident: Incident
     score: float
     reasons: list[str]
+
+class IncidentTrigger(BaseModel):
+    """A problem event, already classified, that is to be recorded in an incident."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    event_id: str = Field(min_length=1, max_length=64)
+    event_type: str = Field(min_length=1, max_length=64)
+    source: str = Field(min_length=1, max_length=16)
+    application_id: ApplicationId
+    environment: Environment
+    namespace: Namespace | None = None
+    signature_id: SignatureId
+    cause_rank: int = Field(ge=0, le=10)  # 3 = a cause (OOM, bad image), 0 = only a symptom (crash loop)
+    severity: Severity
+    title: Title
+    finding: Finding
+
+
+class IncidentEvent(BaseModel):
+    """One event that was correlated into an incident."""
+
+    event_id: str
+    event_type: str
+    source: str
+    signature_id: str
+    severity: str
+    cause_rank: int
+    created_at: datetime
+
+
+class RecordedEvent(BaseModel):
+    """What happened when an event was recorded."""
+
+    incident: Incident
+    created: bool  # a new incident was opened
+    duplicate: bool  # the event was recorded before (a retry): nothing changed
+    event_count: int
+    new_problem: bool = False  # the incident did not have this problem before (always true for a new incident)
+    severity_raised: bool = False  # the incident was already open and this event made its severity higher
+    previous_severity: str | None = None  # the severity before this event (only when severity_raised)
+
+
+AnalysisStatus = Literal["problem_found", "no_problem_found", "no_data", "failed"]
+
+
+class NewAnalysis(BaseModel):
+    """The result of one root cause analysis, ready to be saved."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    trigger: Literal["auto", "manual"]
+    status: AnalysisStatus
+    root_cause_id: str | None = Field(default=None, max_length=40)
+    confidence: str | None = Field(default=None, max_length=8)
+    summary: str = Field(default="", max_length=4000)
+    diagnosis: dict[str, Any] | None = None  # the complete diagnosis: causes with evidence, plan, similar incidents
+    error: str | None = Field(default=None, max_length=300)
+
+
+class IncidentAnalysis(BaseModel):
+    """A saved root cause analysis of an incident. The plan inside only proposes: nothing was executed."""
+
+    id: str
+    incident_id: str
+    created_at: datetime
+    trigger: str
+    status: str
+    root_cause_id: str | None = None
+    confidence: str | None = None
+    summary: str
+    diagnosis: dict[str, Any] | None = None
+    error: str | None = None

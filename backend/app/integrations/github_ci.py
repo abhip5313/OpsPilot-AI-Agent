@@ -6,6 +6,7 @@ The repository comes from the application registry, never from the caller.
 from app.events.github import FAILED_CONCLUSIONS, UnknownApplicationError
 from app.integrations.github_models import JobInfo, PipelineStatus, RunJobs, WorkflowRunInfo
 from app.integrations.github_reader import MAX_RUNS, GitHubReader
+from app.registry.store import RegistryStore
 from app.tools.sample_data import SAMPLE_APPLICATIONS
 
 RUN_STATUS_PATTERN = r"^(completed|in_progress|queued|success|failure|cancelled|timed_out)$"
@@ -13,12 +14,17 @@ BRANCH_PATTERN = r"^[A-Za-z0-9._/-]{1,100}$"
 RUNNING_STATUSES = frozenset({"queued", "in_progress"})
 
 
-def _registered(application_id: str) -> tuple[str, str]:
+def _registered(application_id: str, registry: RegistryStore | None = None) -> tuple[str, str]:
     """Return (repository, environment) of a registered application.
 
     Raises:
         UnknownApplicationError: the application is not registered.
     """
+    if registry is not None:
+        application = registry.get_application(application_id)
+        if application is None or not application.repository:
+            raise UnknownApplicationError(application_id)
+        return application.repository, application.environment
     info = SAMPLE_APPLICATIONS.get(application_id)
     if info is None or not info.get("repository"):
         raise UnknownApplicationError(application_id)
@@ -62,6 +68,7 @@ def pipeline_status(
     branch: str | None = None,
     status: str | None = None,
     limit: int = 20,
+    registry: RegistryStore | None = None,
 ) -> PipelineStatus:
     """Recent workflow runs of one application, with rule-based findings.
 
@@ -70,7 +77,7 @@ def pipeline_status(
         ValueError: invalid branch, status or limit.
         GitHubError: GitHub problems (see core.exceptions).
     """
-    repository, environment = _registered(application_id)
+    repository, environment = _registered(application_id, registry)
     if not 1 <= limit <= MAX_RUNS:
         raise ValueError("limit out of range")
     runs = reader.list_runs(repository, branch=branch, status=status, limit=limit)
@@ -97,7 +104,7 @@ def _job_findings(jobs: list[JobInfo]) -> list[str]:
     return out
 
 
-def run_jobs(reader: GitHubReader, application_id: str, run_id: int) -> RunJobs:
+def run_jobs(reader: GitHubReader, application_id: str, run_id: int, registry: RegistryStore | None = None) -> RunJobs:
     """Jobs of one run of an application's repository, with findings about failed jobs.
 
     Raises:
@@ -105,7 +112,7 @@ def run_jobs(reader: GitHubReader, application_id: str, run_id: int) -> RunJobs:
         ValueError: invalid run id.
         GitHubError: GitHub problems (see core.exceptions).
     """
-    repository, _ = _registered(application_id)
+    repository, _ = _registered(application_id, registry)
     jobs = reader.list_jobs(repository, run_id)
     return RunJobs(
         application_id=application_id,

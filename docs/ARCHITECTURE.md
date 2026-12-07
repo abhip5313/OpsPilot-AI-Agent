@@ -141,3 +141,14 @@ Design decisions:
 - Retrieved text, logs, incident texts and notes are data. They carry a notice and are never followed as instructions.
 - The agent can read memory but not write it: notes are written by people only.
 - Helpers fail on their own: a missing knowledge base, incident database or notes store only adds a warning.
+
+## Concurrent event processing (Step 43)
+
+    Redis queue --atomic move--> EventWorkerPool (N threads) --> IncidentEngine.handle
+                                                                   |-- record event in incident (store lock, idempotent)
+                                                                   '-- BackgroundRunner (bounded, key = incident id):
+                                                                         alert first, then root cause analysis
+
+- The event threads only classify and record, so they are fast. The slow work (webhook, cluster, Loki, Prometheus) runs in the background runner.
+- A full runner makes the calling thread do the job: back pressure instead of dropping an alert.
+- One worker process only. The queue is first in, first out (no fairness between applications yet).

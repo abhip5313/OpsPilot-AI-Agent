@@ -60,3 +60,26 @@ Live tests (the real embedding model; internet only for the first download):
 
 If a live test fails because the right guide is not in the results, the wording of a rule query (analysis/signatures.py)
 or of a guide (knowledge/) needs a small change: it is not a code error.
+
+## Step 42 tests
+
+    pytest tests\unit\test_verification_checks.py tests\unit\test_verification_store.py tests\unit\test_rollout_verifier.py tests\unit\test_verifications_api.py tests\unit\test_incident_report.py -v
+
+They use a fake read-only cluster and real SQLite files: no cluster, Redis or model is needed.
+
+## Step 43 and 44 tests
+
+    pytest tests\unit\test_background_runner.py tests\unit\test_event_pool.py tests\unit\test_concurrent_incidents.py tests\unit\test_module4_flow.py -v
+
+Concurrency: threads, a shared SQLite file and fakeredis; no cluster, Redis or model is needed. The tests wait for results
+(events drained, jobs idle) and never for a fixed time, so they are stable. fakeredis loops while it waits for a blocking
+read, so these tests poll (block_seconds=0); a real Redis blocks inside the server.
+
+Live check of the worker with the real Redis (Docker) and kind: start Redis, run python -m app.worker, publish events of
+two applications and read /api/v1/incidents. Stop with Ctrl+C: the log shows how many events were taken.
+
+## Step 45 tests
+
+    pytest tests\unit\test_auth_basics.py tests\unit\test_auth_service.py tests\unit\test_auth_api.py -v
+
+test_auth_api.py also checks that every path of the API is named in app/auth/policy.py. If you add an endpoint and this test fails, add a rule for it.

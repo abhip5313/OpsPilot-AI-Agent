@@ -4,13 +4,17 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from app.agent.checkpoint import build_checkpointer
 from langgraph.graph.state import CompiledStateGraph
 from redis import Redis
 
 from app.agent.graph import build_agent_graph
 from app.api import (
+    alerts,
+    approvals,
+    audit,
+    executions,
     analysis,
     chat,
     cicd,
@@ -29,8 +33,31 @@ from app.api import (
 )
 from app.core.config import Settings, get_settings
 from app.events.sink import EventSink, InMemoryEventSink, RedisEventSink
+from app.alerts.store import AlertStore, SqlAlertStore
+from app.approvals.service import ApprovalService
+from app.approvals.store import ApprovalStore, SqlApprovalStore
+from app.audit.handler import install_audit_handler, remove_audit_handler
+from app.auth.deps import authorize
+from app.auth.service import AuthService
+from app.auth.store import SqlUserStore, UserStore
+from app.api import auth as auth_api
+from app.api import users as users_api
+from app.audit.store import AuditStore, SqlAuditStore
+from app.remediation.cluster_writers import ClusterWriters
+from app.remediation.executor import RemediationExecutor
+from app.remediation.k8s_writer import KubernetesSdkWriter
+from app.remediation.store import ExecutionStore, SqlExecutionStore
+from app.api import reports as reports_api
+from app.api import verifications as verifications_api
+from app.reports.builder import IncidentReportBuilder
+from app.verification.service import RolloutVerifier
+from app.verification.store import SqlVerificationStore, VerificationStore
 from app.incidents.store import IncidentStore, SqlIncidentStore
 from app.memory.notes import NoteStore, SqlNoteStore
+from app.registry.store import RegistryStore, SqlRegistryStore
+from app.api.registry import applications_router, clusters_router
+from app.integrations.cluster_readers import ClusterReaders
+from app.incidents.rca import IncidentAnalyzer
 from app.integrations.docker_reader import DockerReader, DockerSdkReader
 from app.integrations.k8s_reader import K8sReader, KubernetesSdkReader
 from opentelemetry.sdk.trace.export import SpanExporter
@@ -50,6 +77,26 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: Settings = app.state.settings
     logging.basicConfig(level=settings.log_level, format="%(name)s | %(message)s")
 
+    audit_handler = install_audit_handler(app.state.audit_store) if settings.audit_db_enabled else None
+
+    if settings.auth_enabled and app.state.auth_service is not None:
+        username = settings.auth_bootstrap_admin_username
+        password = settings.auth_bootstrap_admin_password
+        if username and password:
+            try:
+                if app.state.auth_service.bootstrap_admin(username, password.get_secret_value()):
+                    logging.getLogger("opspilot.auth").warning(
+                        "The first administrator %s was created. Remove AUTH_BOOTSTRAP_ADMIN_* from .env now.", username
+                    )
+            except Exception as exc:  # noqa: BLE001 - a weak bootstrap password must stop nothing else; say why
+                logging.getLogger("opspilot.auth").error("The first administrator was not created (%s)", type(exc).__name__)
+        elif app.state.user_store.count() == 0:
+            logging.getLogger("opspilot.auth").error(
+                "Login is on but there is no user. Set AUTH_BOOTSTRAP_ADMIN_USERNAME and AUTH_BOOTSTRAP_ADMIN_PASSWORD."
+            )
+    elif not settings.auth_enabled:
+        logging.getLogger("opspilot.auth").warning("AUTH_ENABLED=false: the API is open. Use this only on your own computer.")
+
     if getattr(app.state, "graph", None) is None:
         model = create_chat_model(settings)
         app.state.graph = build_agent_graph(
@@ -68,6 +115,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             ],
         )
     yield
+    if audit_handler is not None:
+        remove_audit_handler(audit_handler)
     telemetry = getattr(app.state, "telemetry", None)
     if telemetry is not None:
         telemetry.shutdown()
@@ -129,6 +178,18 @@ def create_app(
     knowledge_service: KnowledgeService | None = None,
     incident_store: IncidentStore | None = None,
     note_store: NoteStore | None = None,
+    registry_store: RegistryStore | None = None,
+    cluster_readers: ClusterReaders | None = None,
+    incident_analyzer: IncidentAnalyzer | None = None,
+    alert_store: AlertStore | None = None,
+    approval_store: ApprovalStore | None = None,
+    audit_store: AuditStore | None = None,
+    execution_store: ExecutionStore | None = None,
+    executor: RemediationExecutor | None = None,
+    verification_store: VerificationStore | None = None,
+    verifier: RolloutVerifier | None = None,
+    report_builder: IncidentReportBuilder | None = None,
+    user_store: UserStore | None = None,
 ) -> FastAPI:
     """Create the FastAPI application.
 
@@ -163,6 +224,11 @@ def create_app(
     application.state.event_sink = event_sink if event_sink is not None else _build_event_sink(resolved)
     application.state.docker_reader = docker_reader if docker_reader is not None else DockerSdkReader()
     application.state.knowledge = knowledge_service if knowledge_service is not None else KnowledgeService(resolved)
+    application.state.registry_store = (
+        registry_store
+        if registry_store is not None
+        else SqlRegistryStore(resolved.database_url.get_secret_value(), seed_demo=True)
+    )
     application.state.note_store = (
         note_store if note_store is not None else SqlNoteStore(resolved.database_url.get_secret_value())
     )
@@ -175,21 +241,145 @@ def create_app(
     application.state.prometheus_reader = (
         prometheus_reader if prometheus_reader is not None else _build_prometheus_reader(resolved)
     )
-    application.include_router(health.router)
-    application.include_router(chat.router)
-    application.include_router(webhooks.router)
-    application.include_router(events.router)
-    application.include_router(containers.router)
-    application.include_router(k8s.router)
-    application.include_router(metrics.router)
-    application.include_router(logs.router)
-    application.include_router(evidence.router)
-    application.include_router(cicd.router)
-    application.include_router(knowledge.router)
-    application.include_router(analysis.router)
-    application.include_router(incidents.router)
-    application.include_router(diagnosis.router)
-    application.include_router(memory.router)
+    application.state.cluster_readers = (
+        cluster_readers
+        if cluster_readers is not None
+        else ClusterReaders(
+            application.state.registry_store,
+            application.state.k8s_reader,
+            resolved.kube_configs,
+            lambda path: KubernetesSdkReader(
+                config_path=path, context=None, timeout_seconds=resolved.kube_api_timeout_seconds
+            ),
+        )
+    )
+    application.state.incident_analyzer = (
+        incident_analyzer
+        if incident_analyzer is not None
+        else IncidentAnalyzer(
+            application.state.incident_store,
+            application.state.registry_store,
+            application.state.cluster_readers,
+            application.state.prometheus_reader,
+            application.state.loki_reader,
+            knowledge=application.state.knowledge,
+            notes=application.state.note_store,
+            since_minutes=resolved.rca_since_minutes,
+            min_interval_seconds=resolved.rca_min_interval_seconds,
+        )
+    )
+    application.state.alert_store = (
+        alert_store if alert_store is not None else SqlAlertStore(resolved.database_url.get_secret_value())
+    )
+    application.state.audit_store = (
+        audit_store if audit_store is not None else SqlAuditStore(resolved.database_url.get_secret_value())
+    )
+    application.state.approval_store = (
+        approval_store
+        if approval_store is not None
+        else SqlApprovalStore(
+            resolved.database_url.get_secret_value(),
+            ttl_seconds=resolved.approval_ttl_minutes * 60,
+            valid_seconds=resolved.approval_valid_minutes * 60,
+        )
+    )
+    application.state.approval_service = ApprovalService(
+        application.state.approval_store,
+        application.state.incident_store,
+        application.state.registry_store,
+    )
+    application.state.execution_store = (
+        execution_store if execution_store is not None else SqlExecutionStore(resolved.database_url.get_secret_value())
+    )
+    application.state.executor = (
+        executor
+        if executor is not None
+        else RemediationExecutor(
+            application.state.approval_store,
+            application.state.registry_store,
+            ClusterWriters(
+                resolved.executor_kubeconfigs,
+                lambda path: KubernetesSdkWriter(path, timeout_seconds=resolved.kube_api_timeout_seconds),
+            ),
+            application.state.execution_store,
+            enabled=resolved.executor_enabled,
+            allowed_namespaces=resolved.executor_allowed_namespaces,
+            cooldown_seconds=resolved.executor_cooldown_seconds,
+        )
+    )
+    application.state.verification_store = (
+        verification_store
+        if verification_store is not None
+        else SqlVerificationStore(resolved.database_url.get_secret_value())
+    )
+    application.state.verifier = (
+        verifier
+        if verifier is not None
+        else RolloutVerifier(
+            application.state.execution_store,
+            application.state.verification_store,
+            application.state.cluster_readers,
+            application.state.incident_store,
+            max_wait_seconds=resolved.verify_max_wait_seconds,
+            poll_seconds=resolved.verify_poll_seconds,
+            auto_resolve=resolved.verify_auto_resolve,
+        )
+    )
+    application.state.report_builder = (
+        report_builder
+        if report_builder is not None
+        else IncidentReportBuilder(
+            application.state.incident_store,
+            application.state.approval_store,
+            application.state.execution_store,
+            application.state.verification_store,
+            application.state.audit_store,
+        )
+    )
+    application.state.user_store = (
+        user_store if user_store is not None else SqlUserStore(resolved.database_url.get_secret_value())
+    )
+    application.state.auth_service = (
+        AuthService(
+            application.state.user_store,
+            resolved.auth_jwt_secret.get_secret_value(),  # type: ignore[union-attr]  # checked by the settings
+            token_minutes=resolved.auth_token_minutes,
+            max_failures=resolved.auth_max_failures,
+            lockout_seconds=resolved.auth_lockout_seconds,
+        )
+        if resolved.auth_enabled
+        else None
+    )
+    # Every router goes through authorize(): it needs the role named in app/auth/policy.py (nothing if login is off).
+    guarded = [Depends(authorize)]
+    for router in (
+        health.router,
+        auth_api.router,
+        users_api.router,
+        chat.router,
+        webhooks.router,
+        events.router,
+        containers.router,
+        k8s.router,
+        metrics.router,
+        logs.router,
+        evidence.router,
+        cicd.router,
+        knowledge.router,
+        analysis.router,
+        incidents.router,
+        alerts.router,
+        approvals.router,
+        audit.router,
+        executions.router,
+        verifications_api.router,
+        reports_api.router,
+        diagnosis.router,
+        memory.router,
+        clusters_router,
+        applications_router,
+    ):
+        application.include_router(router, dependencies=guarded)
     application.state.telemetry = setup_telemetry(application, resolved, span_exporter)
     return application
 

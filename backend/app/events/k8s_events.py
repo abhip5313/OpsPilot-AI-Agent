@@ -5,6 +5,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from app.events.identification import identify_application_by_id
+from app.registry.store import RegistryStore
 from app.events.models import EventSource, OpsEvent
 from app.integrations.k8s_models import ContainerStatusInfo, PodInfo
 
@@ -15,7 +16,12 @@ MAX_POD_NAME = 253
 MAX_NAMESPACE = 63
 
 
-def pod_info_to_events(pod: PodInfo, pod_uid: str) -> list[OpsEvent]:
+def pod_info_to_events(
+    pod: PodInfo,
+    pod_uid: str,
+    registry: RegistryStore | None = None,
+    cluster_id: str | None = None,
+) -> list[OpsEvent]:
     """Return the failure events that describe the current state of a pod.
 
     Pods without a valid opspilot.application label, or of applications that are
@@ -26,7 +32,7 @@ def pod_info_to_events(pod: PodInfo, pod_uid: str) -> list[OpsEvent]:
     """
     if pod.application_id is None:
         return []
-    application = identify_application_by_id(pod.application_id)
+    application = identify_application_by_id(pod.application_id, registry, cluster_id)
     if application is None:
         return []
 
