@@ -1,0 +1,4 @@
+# Accepted risks for Trivy: one finding ID per line (a CVE number such as CVE-2026-12345).
+# Write WHY and an expiry date above every line, and review this file when it expires:
+#   # No fix released yet, the code path is not used by OpsPilot. Review by 2027-03-01.
+#   CVE-2026-00000

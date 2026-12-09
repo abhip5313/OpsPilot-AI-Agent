@@ -1,0 +1,11 @@
+.env
+.env.*
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+data
+tests
+pytest.ini
+requirements-dev.txt
+requirements-lock.txt

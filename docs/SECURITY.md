@@ -183,3 +183,10 @@ The generated kubeconfig lives in secrets/ and is git-ignored.
 - The last active administrator can not be disabled or lowered.
 - Audit: auth_login_succeeded, auth_login_failed, auth_login_locked, auth_denied, user_created, user_updated, auth_password_changed. Passwords and tokens are never logged; a user name is logged only if it looks like one.
 - Known limits: the token is kept by the browser (the dashboard will keep it in memory, not in local storage); no refresh token, no multi-factor, no single sign-on; use HTTPS in front of the API when it is not on localhost (Step 55).
+
+## Dashboard stream and CORS (Step 46)
+
+- CORS lists exact origins only (a `*`, a path or a trailing slash stops the start). Credentials are off: the login is a Bearer token in a header, not a cookie, so another site cannot ride on a logged-in browser.
+- The stream needs the same login as every other read. The token is never in the URL (URLs are logged and kept in the browser history).
+- A stream is limited in time (DASHBOARD_STREAM_MAX_SECONDS) and in number (DASHBOARD_STREAM_MAX_CLIENTS), and the user is checked again on every look, so a disabled user or an expired token loses the stream within one poll.
+- The dashboard endpoints show nothing that a viewer could not read through the existing read endpoints. The audit log stays operator only and is not part of the overview.

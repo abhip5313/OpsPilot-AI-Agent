@@ -83,3 +83,10 @@ two applications and read /api/v1/incidents. Stop with Ctrl+C: the log shows how
     pytest tests\unit\test_auth_basics.py tests\unit\test_auth_service.py tests\unit\test_auth_api.py -v
 
 test_auth_api.py also checks that every path of the API is named in app/auth/policy.py. If you add an endpoint and this test fails, add a rule for it.
+
+## Step 46 tests
+
+```powershell
+cd backend
+python -m pytest tests\unit\test_dashboard_service.py tests\unit\test_dashboard_stream.py tests\unit\test_dashboard_api.py -v
+```

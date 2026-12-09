@@ -430,3 +430,13 @@ Settings (backend/.env): EXECUTOR_ENABLED (default false), EXECUTOR_KUBECONFIGS,
 | GET /api/v1/incidents/{incident_id}/report | The incident report as JSON: incident, outcome, root cause, events, approvals, executions, verifications, timeline, audit_records. format=markdown returns text/markdown. 404 unknown incident. |
 
 Settings (backend/.env): VERIFY_POLL_SECONDS (default 5), VERIFY_MAX_WAIT_SECONDS (default 120), VERIFY_AUTO_RESOLVE (default true).
+
+## Dashboard (Step 46)
+
+All three calls need the role viewer when login is on. They never change anything.
+
+- `GET /api/v1/dashboard/overview`: `health` (healthy, degraded, critical), `incidents` (open, investigating, resolved, active, active_by_severity), `alerts` (new, new_by_severity), `approvals.pending`, `registry` (applications_total, applications_active, clusters), `recent_incidents` (5 newest) and `version` (changes when anything shown changes).
+- `GET /api/v1/dashboard/applications?environment=production`: each application with `state` (healthy, degraded, critical, inactive), `active_incidents`, `highest_severity` and `latest_incident`. `truncated` is true if a safety limit cut the data.
+- `GET /api/v1/dashboard/stream`: Server-Sent Events. Messages: `overview` (the same JSON as the overview call, sent first and then only when `version` changes), `error` (data not available, sent once), `bye` (the server ends the stream; reason `max_duration` or `login`). Lines that start with a colon are keep-alives. HTTP 429 if too many streams are open. The browser must read it with `fetch()` and the Authorization header (EventSource cannot send headers; the token is never put in the URL).
+
+CORS: only the origins in CORS_ALLOWED_ORIGINS may call the API from a browser. Allowed headers: Authorization and Content-Type.

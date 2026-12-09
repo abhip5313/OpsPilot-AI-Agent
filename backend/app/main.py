@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from app.agent.checkpoint import build_checkpointer
 from langgraph.graph.state import CompiledStateGraph
 from redis import Redis
@@ -42,6 +43,9 @@ from app.auth.service import AuthService
 from app.auth.store import SqlUserStore, UserStore
 from app.api import auth as auth_api
 from app.api import users as users_api
+from app.api import dashboard as dashboard_api
+from app.dashboard.service import DashboardService
+from app.dashboard.stream import StreamLimiter
 from app.audit.store import AuditStore, SqlAuditStore
 from app.remediation.cluster_writers import ClusterWriters
 from app.remediation.executor import RemediationExecutor
@@ -215,7 +219,7 @@ def create_app(
     resolved = settings or get_settings()
     application = FastAPI(
         title=resolved.app_name,
-        version="0.7.0",
+        version="0.8.0",
         description="Autonomous multi-application Cloud and DevOps intelligence agent.",
         lifespan=lifespan,
     )
@@ -350,12 +354,23 @@ def create_app(
         if resolved.auth_enabled
         else None
     )
+    application.state.dashboard_service = DashboardService(
+        application.state.incident_store,
+        application.state.alert_store,
+        application.state.approval_store,
+        application.state.registry_store,
+        cache_seconds=resolved.dashboard_cache_seconds,
+    )
+    application.state.stream_limiter = StreamLimiter(
+        resolved.dashboard_stream_max_clients, lease_seconds=resolved.dashboard_stream_max_seconds + 60
+    )
     # Every router goes through authorize(): it needs the role named in app/auth/policy.py (nothing if login is off).
     guarded = [Depends(authorize)]
     for router in (
         health.router,
         auth_api.router,
         users_api.router,
+        dashboard_api.router,
         chat.router,
         webhooks.router,
         events.router,
@@ -380,6 +395,18 @@ def create_app(
         applications_router,
     ):
         application.include_router(router, dependencies=guarded)
+    if resolved.cors_allowed_origins:
+        # The React dashboard runs on another origin (a Vite server), so the browser asks first (CORS).
+        # The login is a Bearer token in a header, never a cookie, so credentials stay off.
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=resolved.cors_allowed_origins,
+            allow_credentials=False,
+            allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type"],
+            expose_headers=["Retry-After", "WWW-Authenticate"],
+            max_age=600,
+        )
     application.state.telemetry = setup_telemetry(application, resolved, span_exporter)
     return application
 

@@ -1,3 +1,26 @@
+# Default (docker compose up -d): only Redis, as before (for running the API on your own computer).
+# Whole stack in containers:      docker compose --profile app up -d --build
+# Ports are bound to 127.0.0.1: only your own computer can reach them.
+
+x-backend: &backend
+  build: ./backend
+  image: opspilot-backend:local
+  env_file:
+    - path: deploy.env          # copy deploy.env.example to deploy.env first (it holds secrets: never commit it)
+      required: false
+  environment:
+    EVENT_BACKEND: redis
+    REDIS_URL: redis://redis:6379/0
+  extra_hosts:
+    - "host.docker.internal:host-gateway"   # Linux; Docker Desktop on Windows has this name already
+  depends_on:
+    redis:
+      condition: service_healthy
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  restart: unless-stopped
+
 services:
   redis:
     image: redis:7-alpine
@@ -14,5 +37,52 @@ services:
       retries: 10
     restart: unless-stopped
 
+  backend:
+    <<: *backend
+    profiles: ["app"]
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - app-data:/app/data
+      - ./knowledge:/knowledge:ro     # for: python -m app.rag.ingest /knowledge
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  worker:
+    <<: *backend
+    profiles: ["app"]
+    command: ["python", "-m", "app.worker"]
+    volumes:
+      - app-data:/app/data
+    healthcheck:
+      disable: true     # the worker has no web port
+
+  frontend:
+    profiles: ["app"]
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: ${OPSPILOT_API_URL:-http://127.0.0.1:8000}
+    image: opspilot-frontend:local
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
 volumes:
-  redis-data: 
+  redis-data:
+  app-data:

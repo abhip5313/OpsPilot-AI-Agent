@@ -1,14 +1,17 @@
 """Application settings loaded from environment variables and a .env file."""
 
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # backend/app/core/config.py -> parents[2] is the backend/ directory
 BACKEND_DIR: Path = Path(__file__).resolve().parents[2]
+
+_ORIGIN = re.compile(r"^https?://[A-Za-z0-9.-]+(:\d{1,5})?$")
 
 
 class Settings(BaseSettings):
@@ -160,6 +163,25 @@ class Settings(BaseSettings):
     # The first administrator is created at startup if there is no user yet. Remove both values afterwards.
     auth_bootstrap_admin_username: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9._-]{1,39}$")
     auth_bootstrap_admin_password: SecretStr | None = None
+
+    # ---- Dashboard (Module 5, Step 46) ----
+    # Browser pages that may call this API (CORS). Exact origins only: no *, no path, no trailing slash.
+    # In backend/.env as JSON on one line: CORS_ALLOWED_ORIGINS=["http://localhost:5173"]. Empty list = CORS switched off.
+    cors_allowed_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"])
+    dashboard_cache_seconds: float = Field(default=2.0, ge=0, le=60)  # one overview is shared by all viewers for this long
+    dashboard_stream_poll_seconds: float = Field(default=3.0, ge=0.1, le=60)  # how often a live stream looks for changes
+    dashboard_stream_max_seconds: int = Field(default=300, ge=1, le=3600)  # a stream ends after this; the browser reconnects
+    dashboard_stream_max_clients: int = Field(default=20, ge=1, le=500)  # live streams open at the same time
+    dashboard_heartbeat_seconds: float = Field(default=15.0, ge=0.1, le=120)  # a silent stream sends a keep-alive this often
+
+    @field_validator("cors_allowed_origins")
+    @classmethod
+    def _check_origins(cls, value: list[str]) -> list[str]:
+        """Only exact origins such as http://localhost:5173 are accepted (a wrong value must not open the API to every site)."""
+        for origin in value:
+            if not _ORIGIN.match(origin):
+                raise ValueError("CORS_ALLOWED_ORIGINS needs exact origins like http://localhost:5173 (no *, no path, no trailing slash)")
+        return list(dict.fromkeys(value))
 
     @model_validator(mode="after")
     def _require_secret_for_auth(self) -> Self:

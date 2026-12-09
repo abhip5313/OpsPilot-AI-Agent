@@ -38,3 +38,10 @@ secrets/
 
 # Local vector store and other generated data (Module 3)
 backend/data/
+backup-step*/
+step*_files.zip
+step*_apply.ps1
+
+
+# Container settings with secrets (the example file without secrets is committed)
+deploy.env
