@@ -31,6 +31,7 @@ _RULES: tuple[tuple[frozenset[str], re.Pattern[str], Role | None], ...] = tuple(
         ("POST", rf"/api/v1/approvals/{_ID}/(approve|reject|dry-run|execute)", Role.APPROVER),
         # operator
         ("GET", r"/api/v1/audit", Role.OPERATOR),
+        ("GET", r"/api/v1/security/.*", Role.OPERATOR),
         ("POST", r"/api/v1/chat", Role.OPERATOR),
         ("POST", r"/api/v1/analysis/logs", Role.OPERATOR),
         ("POST", r"/api/v1/diagnosis/(incident|logs)", Role.OPERATOR),

@@ -483,3 +483,67 @@ export interface Readiness {
   redis_ok: boolean | null;
   ollama?: { reachable: boolean; model_available: boolean; available_models: string[]; error: string | null } | null;
 }
+
+// ---- Security findings (Trivy reports, Step 53) ----
+
+export type FindingSeverity = "critical" | "high" | "medium" | "low" | "unknown";
+export type FindingKind = "vulnerability" | "secret" | "misconfiguration";
+
+export type FindingSeverityCounts = Record<FindingSeverity, number>;
+export type FindingKindCounts = Record<FindingKind, number>;
+
+export interface SecuritySummary {
+  generated_at: string;
+  directory_exists: boolean;
+  reports: number;
+  findings: number;
+  fixable: number;
+  by_severity: FindingSeverityCounts;
+  by_kind: FindingKindCounts;
+  newest_scan: string | null;
+  errors: number;
+}
+
+export interface ReportInfo {
+  name: string;
+  artifact: string | null;
+  artifact_type: string | null;
+  scanned_at: string | null;
+  modified_at: string;
+  size_bytes: number;
+  findings: number;
+  fixable: number;
+  by_severity: FindingSeverityCounts;
+  by_kind: FindingKindCounts;
+  truncated: boolean;
+}
+
+export interface ReportList {
+  directory_exists: boolean;
+  reports: ReportInfo[];
+  errors: { name: string; reason: string }[];
+}
+
+export interface Finding {
+  id: string;
+  report: string;
+  kind: FindingKind;
+  severity: FindingSeverity;
+  rule_id: string;
+  title: string;
+  target: string;
+  package: string | null;
+  installed_version: string | null;
+  fixed_version: string | null;
+  fixable: boolean;
+  line: number | null;
+  message: string | null;
+  resolution: string | null;
+  url: string | null;
+}
+
+export interface FindingPage {
+  total: number;
+  count: number;
+  items: Finding[];
+}

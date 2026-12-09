@@ -135,3 +135,33 @@ in your user profile; after that RAG works offline. Check it with:
   folder creates a new, empty database.
 - To keep chat conversations after a restart set CHECKPOINT_BACKEND=sqlite in backend/.env.
 - Pin the final versions of a working setup with: `pip freeze | Out-File -Encoding ascii requirements-lock.txt`
+
+## Security scans with Trivy (Step 53)
+
+The Security page shows Trivy reports. OpsPilot only reads them; you create them with a script. Docker Desktop must be running.
+Trivy runs in a container (aquasec/trivy, a pinned version), nothing is installed on your computer.
+
+    Set-Location C:\projects\opspilot-ai
+    .\scripts\scan-local.ps1
+
+- The first run downloads the vulnerability database (a few minutes). Later runs are faster.
+- It scans the files that Git knows (tracked, or new and not ignored), so .env, deploy.env and secrets\ are never read by the container.
+- It scans the images opspilot-backend:local and opspilot-frontend:local if they exist (`docker compose --profile app build`). `-SkipImages` scans the source only.
+- Reports are written to backend\data\trivy\ (repo-fs.json, image-backend.json, image-frontend.json). Reload the Security page, or call /api/v1/security/summary.
+- Reports from a CI run: download the JSON and copy it into the same folder (any file name like my-report.json).
+- With Docker Compose the folder is inside the volume app-data: `docker cp .\my-report.json opspilot-backend:/app/data/trivy/` (create the folder first if needed). Check the container name with `docker compose ps`.
+- Settings (all optional): SECURITY_REPORTS_DIR, SECURITY_MAX_REPORT_MB, SECURITY_MAX_REPORTS, SECURITY_MAX_FINDINGS_PER_REPORT, SECURITY_CACHE_SECONDS.
+
+## Reports of a CI run (Step 54)
+
+Every CI run keeps the Trivy reports for 14 days. To see them on the Security page:
+
+1. GitHub: Actions tab, CI, the run you want. At the bottom, under Artifacts, download trivy-repo-fs, trivy-image-backend and trivy-image-frontend (three .zip files).
+2. Import them (the files get the prefix ci-, so your local reports stay):
+
+        Set-Location C:\projects\opspilot-ai
+        .\scripts\import-ci-reports.ps1 $HOME\Downloads\trivy-repo-fs.zip, $HOME\Downloads\trivy-image-backend.zip, $HOME\Downloads\trivy-image-frontend.zip
+
+3. Reload the Security page: ci-repo-fs.json, ci-image-backend.json and ci-image-frontend.json are listed next to repo-fs.json and so on.
+
+The reports name vulnerable packages of your system. Keep the repository private, or the artifacts of a public repository can be downloaded by anyone.

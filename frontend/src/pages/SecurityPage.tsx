@@ -9,6 +9,7 @@ import { Feedback } from "../components/Feedback";
 import { useAction } from "../hooks/useAction";
 import { useApi } from "../hooks/useApi";
 import { canOperate, formatTime } from "../lib/format";
+import { ScanFindingsSection } from "./SecurityScans";
 
 const EVENT_PATTERN = /^[a-z][a-z0-9_]{1,63}$/;
 const ALERT_PAGE = 20;
@@ -189,10 +190,9 @@ export function SecurityPage() {
   return (
     <section>
       <h1>Security Findings</h1>
-      <p className="notice small">
-        Image and dependency scan results (Trivy) are not available from the API yet: they come with the security scanning step of the production readiness work. Until then this page shows the alerts and the audit trail.
-      </p>
+      <p className="muted small">Alerts, scan findings (Trivy) and the audit trail.</p>
       <AlertsSection mayAcknowledge={operator} />
+      {operator && <ScanFindingsSection />}
       {operator && <AuditSection />}
     </section>
   );

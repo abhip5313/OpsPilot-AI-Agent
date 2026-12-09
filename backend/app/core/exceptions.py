@@ -138,3 +138,7 @@ class VerificationStoreError(OpsPilotError):
 
 class AuthStoreError(OpsPilotError):
     """The user database could not be opened or a database operation failed."""
+
+
+class SecurityReportError(OpsPilotError):
+    """The folder with the Trivy reports cannot be read."""

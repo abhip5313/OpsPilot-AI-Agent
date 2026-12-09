@@ -12,7 +12,7 @@ human-approved, allowlisted actions.
 - Module 2 (DevOps Tool Integration and Event Collection): complete
 - Module 3 (RAG, Memory and Intelligence Engine): complete
 - Module 4 (Multi-Application Autonomous Operations): complete
-- Module 5 (Web Dashboard, Security and Production Readiness): next
+- Module 5 (Web Dashboard, Security and Production Readiness): in progress (steps 45 to 54 done)
 
 Details: docs/MODULE_COMPLETION.md
 
@@ -30,6 +30,9 @@ What works today:
 - Diagnosis: ranked likely causes with evidence, guides, a proposed plan and similar past incidents (nothing is executed)
 - Incident history (SQLite, later PostgreSQL) and operator notes as long-term memory
 - Agent tools for knowledge search, diagnosis, similar incidents and notes (read-only); optional persistent conversations
+
+- Login and roles (viewer, operator, approver, admin), a React dashboard with 15 pages, live overview, Docker packaging, CI with Trivy
+- Security findings: Trivy JSON reports (local scan or a CI run) are read by the API and shown on the Security page; secrets are never shown
 
 ## Quick start (Windows PowerShell)
 
@@ -49,6 +52,7 @@ Full setup: docs/INSTALLATION.md
 - /api/v1/metrics, /api/v1/logs
 - /api/v1/evidence/bundle
 - /api/v1/cicd/applications/{application_id}/runs
+- /api/v1/security/summary, /api/v1/security/reports, /api/v1/security/findings (Trivy reports, role operator)
 
 Details: docs/API_DOCUMENTATION.md
 
@@ -61,3 +65,4 @@ Details: docs/API_DOCUMENTATION.md
 - docs/TESTING_GUIDE.md
 - docs/SECURITY.md
 - docs/MODULE_COMPLETION.md
+CI keeps its Trivy reports as artifacts; scripts/import-ci-reports.ps1 copies them to the Security page.

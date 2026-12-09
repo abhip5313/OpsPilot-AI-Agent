@@ -440,3 +440,17 @@ All three calls need the role viewer when login is on. They never change anythin
 - `GET /api/v1/dashboard/stream`: Server-Sent Events. Messages: `overview` (the same JSON as the overview call, sent first and then only when `version` changes), `error` (data not available, sent once), `bye` (the server ends the stream; reason `max_duration` or `login`). Lines that start with a colon are keep-alives. HTTP 429 if too many streams are open. The browser must read it with `fetch()` and the Authorization header (EventSource cannot send headers; the token is never put in the URL).
 
 CORS: only the origins in CORS_ALLOWED_ORIGINS may call the API from a browser. Allowed headers: Authorization and Content-Type.
+
+## Security findings (Step 53)
+
+Read-only. They need the role operator when login is on, because the list names vulnerable packages of your own system.
+The data comes from Trivy JSON reports (`--format json`) in SECURITY_REPORTS_DIR; OpsPilot never starts a scan.
+
+- `GET /api/v1/security/summary`: `reports`, `findings`, `fixable`, `by_severity` (critical, high, medium, low, unknown), `by_kind` (vulnerability, secret, misconfiguration), `newest_scan`, `errors` (files that could not be used), `directory_exists`.
+- `GET /api/v1/security/reports`: each report file with `artifact`, `scanned_at`, counts and `truncated` (more findings than SECURITY_MAX_FINDINGS_PER_REPORT); and `errors` with the reason for every skipped file.
+- `GET /api/v1/security/findings?severity=critical&kind=vulnerability&report=repo-fs.json&fixable=true&q=openssl&limit=50&offset=0`: findings, worst first (a finding with a fix before one without). `q` looks in the id, title, file and package (letters, digits and . _ : / @ + - only). A secret has `rule_id`, `target` and `line` but never its value.
+- HTTP 422 for a bad parameter (for example a report name with a path), 503 if the folder can not be read (no path in the answer).
+
+PowerShell example:
+
+    Invoke-RestMethod "http://127.0.0.1:8000/api/v1/security/findings?severity=critical&fixable=true"

@@ -90,3 +90,27 @@ test_auth_api.py also checks that every path of the API is named in app/auth/pol
 cd backend
 python -m pytest tests\unit\test_dashboard_service.py tests\unit\test_dashboard_stream.py tests\unit\test_dashboard_api.py -v
 ```
+
+## Step 53 tests
+
+```powershell
+cd backend
+python -m pytest tests\unit\test_trivy_parser.py tests\unit\test_security_service.py tests\unit\test_security_api.py -v
+cd ..\frontend
+npm test
+```
+
+The backend tests use small fake Trivy reports (tests/security_fakes.py): no Docker and no Trivy are needed. They check the parser (schema, odd values,
+secrets never shown, texts cut and redacted), the folder reader (links and sub-folders ignored, size and count limits, broken files, cache) and the API
+(filters, bad parameters, 503 without a path, roles). The frontend tests are in src/pages/step53.test.tsx. The real scan is a manual check:
+run scripts\scan-local.ps1 and open the Security page.
+
+## Step 54 tests
+
+```powershell
+cd backend
+python -m pytest tests\unit\test_ci_workflow.py -v
+```
+
+The 6 tests read .github/workflows/ci.yml and check its rules (see docs/SECURITY.md). They need PyYAML, which is installed with LangChain. They do not run the
+workflow: the real check is the run on GitHub (Actions tab). After a green run the three artifacts must be listed at the bottom of the run page.

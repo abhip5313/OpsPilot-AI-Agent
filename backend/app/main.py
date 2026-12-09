@@ -30,6 +30,7 @@ from app.api import (
     logs,
     memory,
     metrics,
+    security,
     webhooks,
 )
 from app.core.config import Settings, get_settings
@@ -45,6 +46,7 @@ from app.api import auth as auth_api
 from app.api import users as users_api
 from app.api import dashboard as dashboard_api
 from app.dashboard.service import DashboardService
+from app.security.service import SecurityReportService
 from app.dashboard.stream import StreamLimiter
 from app.audit.store import AuditStore, SqlAuditStore
 from app.remediation.cluster_writers import ClusterWriters
@@ -194,6 +196,7 @@ def create_app(
     verifier: RolloutVerifier | None = None,
     report_builder: IncidentReportBuilder | None = None,
     user_store: UserStore | None = None,
+    security_service: SecurityReportService | None = None,
 ) -> FastAPI:
     """Create the FastAPI application.
 
@@ -361,6 +364,17 @@ def create_app(
         application.state.registry_store,
         cache_seconds=resolved.dashboard_cache_seconds,
     )
+    application.state.security_service = (
+        security_service
+        if security_service is not None
+        else SecurityReportService(
+            resolved.security_reports_dir,
+            max_report_bytes=resolved.security_max_report_mb * 1024 * 1024,
+            max_reports=resolved.security_max_reports,
+            max_findings_per_report=resolved.security_max_findings_per_report,
+            cache_seconds=resolved.security_cache_seconds,
+        )
+    )
     application.state.stream_limiter = StreamLimiter(
         resolved.dashboard_stream_max_clients, lease_seconds=resolved.dashboard_stream_max_seconds + 60
     )
@@ -371,6 +385,7 @@ def create_app(
         auth_api.router,
         users_api.router,
         dashboard_api.router,
+        security.router,
         chat.router,
         webhooks.router,
         events.router,

@@ -174,6 +174,15 @@ class Settings(BaseSettings):
     dashboard_stream_max_clients: int = Field(default=20, ge=1, le=500)  # live streams open at the same time
     dashboard_heartbeat_seconds: float = Field(default=15.0, ge=0.1, le=120)  # a silent stream sends a keep-alive this often
 
+    # ---- Security findings (Module 5, Step 53) ----
+    # Folder with Trivy JSON reports (trivy ... --format json). OpsPilot only READS it. Relative to the folder you start
+    # OpsPilot from (git-ignored as backend/data/). scripts/scan-local.ps1 writes its reports there.
+    security_reports_dir: str = Field(default="data/trivy", min_length=1, max_length=300)
+    security_max_report_mb: int = Field(default=20, ge=1, le=200)  # a bigger file is skipped
+    security_max_reports: int = Field(default=30, ge=1, le=200)  # only the newest files are read
+    security_max_findings_per_report: int = Field(default=5000, ge=100, le=100000)  # the rest of a report is cut off
+    security_cache_seconds: float = Field(default=5.0, ge=0, le=300)  # the folder is looked at again after this time
+
     @field_validator("cors_allowed_origins")
     @classmethod
     def _check_origins(cls, value: list[str]) -> list[str]:

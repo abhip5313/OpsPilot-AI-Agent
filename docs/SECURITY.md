@@ -31,7 +31,7 @@ human approval. Everything important is audited.
   restricted (Modules 2 to 4).
 - Conversation memory is in RAM and not encrypted (Module 3).
 - No rate limiting on /api/v1/chat (Module 5).
-- Dependency and image scanning with Trivy and CI checks (Module 5).
+- Dependency and image scanning: Trivy runs in CI (Step 52) and locally (Step 53); no scheduled scan yet.
 
 ## Rules for future modules
 
@@ -190,3 +190,19 @@ The generated kubeconfig lives in secrets/ and is git-ignored.
 - The stream needs the same login as every other read. The token is never in the URL (URLs are logged and kept in the browser history).
 - A stream is limited in time (DASHBOARD_STREAM_MAX_SECONDS) and in number (DASHBOARD_STREAM_MAX_CLIENTS), and the user is checked again on every look, so a disabled user or an expired token loses the stream within one poll.
 - The dashboard endpoints show nothing that a viewer could not read through the existing read endpoints. The audit log stays operator only and is not part of the overview.
+
+## Security findings (Step 53)
+
+- The Trivy findings are read-only data: the API reads JSON files from one folder and never starts a scan, so the Security page can not be used to run anything.
+- Role: operator and above (a viewer sees the alerts but not the scan findings), because the list shows which packages of your system are vulnerable.
+- A secret that Trivy finds is shown by rule, file and line only. The fields that hold the matched text are never read, and every text of a report is cut, cleaned of control characters and redacted again.
+- The folder is not trusted either: only plain *.json files directly in it are read (no links, no sub-folders, no names with paths), a file over SECURITY_MAX_REPORT_MB is skipped, and a broken file is listed with a short reason that never contains its content. The report parameter of the API must be a plain file name.
+- scripts/scan-local.ps1 mounts a temporary copy of the files that Git knows (read-only), never the project folder, so .env, deploy.env and secrets are not given to the container. Images are scanned from a file made with docker save: the Docker socket is not shared.
+- The Trivy version is pinned (0.70.0, the one used by trivy-action v0.36.0). Trivy 0.69.4 and the older tags of trivy-action were part of the March 2026 supply chain attack (GHSA-69fq-xp46-6x23); check the release page before you change the version.
+- Known limits: no scan from the UI or on a schedule; no history of earlier scans; findings are not linked to applications or incidents; the reports of a CI run are kept by the workflow (Step 54) but are imported by hand.
+
+## CI reports and the list of actions (Step 54)
+
+- The pipeline uses three actions: actions/checkout, actions/upload-artifact and aquasecurity/trivy-action. Each one is pinned to a full commit SHA with a version comment. tests/unit/test_ci_workflow.py fails if another action is added, if one is referenced by a tag, if the workflow token gets more than read access, or if a gate stops failing the build. Adding an action is a decision: read its releases, pin the SHA, and add it to the list in the test.
+- The JSON reports are saved before the gates and kept for 14 days. They contain more than the gates act on (MEDIUM findings too). Treat them like the findings list: private repository, operator role in OpsPilot.
+- OpsPilot does not download artifacts from GitHub itself (that would need a GitHub token inside OpsPilot). A person downloads them and runs scripts/import-ci-reports.ps1, which accepts only plain *.json files with a safe name and a size under 20 MB.

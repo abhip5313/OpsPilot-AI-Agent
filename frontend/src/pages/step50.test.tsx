@@ -129,6 +129,11 @@ describe("ai chat", () => {
   });
 });
 
+const EMPTY_SCANS = {
+  summary: { generated_at: "2026-12-09T10:00:00Z", directory_exists: false, reports: 0, findings: 0, fixable: 0, by_severity: { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 }, by_kind: { vulnerability: 0, secret: 0, misconfiguration: 0 }, newest_scan: null, errors: 0 },
+  reports: { directory_exists: false, reports: [], errors: [] },
+};
+
 describe("security", () => {
   const ALERT: Alert = {
     id: "al1", created_at: "2026-12-07T10:00:00Z", incident_id: "inc1", application_id: "demo-api", environment: "development",
@@ -140,6 +145,8 @@ describe("security", () => {
     const calls = mockApi({
       ...OFF,
       "GET /api/v1/alerts?limit=20&offset=0": () => ({ body: { total: 1, count: 1, items: [loads++ === 0 ? ALERT : { ...ALERT, status: "acknowledged" }] } }),
+      "GET /api/v1/security/summary": { body: EMPTY_SCANS.summary },
+      "GET /api/v1/security/reports": { body: EMPTY_SCANS.reports },
       "POST /api/v1/alerts/al1/acknowledge": { body: { ...ALERT, status: "acknowledged" } },
       "GET /api/v1/audit?limit=50&offset=0": {
         body: { total: 1, count: 1, items: [{ id: 1, created_at: "2026-12-07T10:00:00Z", event: "approval_requested", incident_id: "inc1", application_id: "demo-api", actor: "bob", details: { deployment: "web-app" } }] },
