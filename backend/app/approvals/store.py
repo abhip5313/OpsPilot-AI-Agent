@@ -64,6 +64,8 @@ class ApprovalStore(Protocol):
         offset: int = 0,
     ) -> ApprovalPage: ...
 
+    def count_pending(self) -> int: ...
+
     def decide(self, approval_id: str, approve: bool, decided_by: str, comment: str | None) -> DecisionOutcome: ...
 
     def mark_used(self, approval_id: str) -> bool: ...
@@ -336,6 +338,16 @@ class SqlApprovalStore:
             rows = session.scalars(rows_query.order_by(ApprovalRow.seq.desc()).limit(limit).offset(offset)).all()
             items = [_to_approval(row, now) for row in rows]
             return ApprovalPage(total=total, count=len(items), items=items)
+
+        return self._run(action)
+
+    def count_pending(self) -> int:
+        """Requests that wait for a decision and have not expired, in ONE count query (the overview uses it)."""
+        now = self._clock()
+
+        def action(session: Session) -> int:
+            query = select(func.count()).select_from(ApprovalRow).where(ApprovalRow.status == "pending", ApprovalRow.expires_at > now)
+            return int(session.scalar(query) or 0)
 
         return self._run(action)
 

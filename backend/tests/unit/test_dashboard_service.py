@@ -198,21 +198,3 @@ def test_the_application_list_says_when_a_safety_limit_cut_the_data(
     assert env.service.applications().truncated is False  # exactly at the limit, nothing left out
     env.incident("shop-web", "low")
     assert env.service.applications().truncated is True
-
-
-def test_numbers_that_disagree_because_of_a_change_in_between_are_read_again(
-    make_env, monkeypatch: pytest.MonkeyPatch  # type: ignore[no-untyped-def]
-) -> None:
-    env = make_env()
-    real = env.incidents.list_incidents
-    calls = {"count": 0}
-
-    def list_with_a_change_in_between(*args: Any, **kwargs: Any) -> Any:
-        calls["count"] += 1
-        if calls["count"] == 4:  # the first severity count: an incident appears after "open" was counted as 0
-            env.incident("shop-api", "critical")
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(env.incidents, "list_incidents", list_with_a_change_in_between)
-    overview = env.service.overview()
-    assert overview.incidents.open == 1 and overview.incidents.active == overview.incidents.active_by_severity.total == 1

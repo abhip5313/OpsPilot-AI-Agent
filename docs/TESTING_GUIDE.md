@@ -114,3 +114,13 @@ python -m pytest tests\unit\test_ci_workflow.py -v
 
 The 6 tests read .github/workflows/ci.yml and check its rules (see docs/SECURITY.md). They need PyYAML, which is installed with LangChain. They do not run the
 workflow: the real check is the run on GitHub (Actions tab). After a green run the three artifacts must be listed at the bottom of the run page.
+
+## Step 55 tests
+
+```powershell
+cd backend
+python -m pytest tests\unit\test_dashboard_counts.py tests\unit\test_dashboard_service.py tests\unit\test_dashboard_api.py -v
+```
+
+test_dashboard_counts.py checks the new grouped counts of the four stores (an expired request is not pending, an inactive application is counted but not active)
+and that one overview needs at most eight SQL statements. The container check is manual: `.\scripts\smoke-compose.ps1` with the stack running.

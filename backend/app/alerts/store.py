@@ -45,6 +45,8 @@ class AlertStore(Protocol):
         offset: int = 0,
     ) -> AlertPage: ...
 
+    def count_by_severity(self, status: AlertStatus) -> dict[str, int]: ...
+
     def acknowledge(self, alert_id: str) -> Alert | None: ...
 
     def set_delivery(self, alert_id: str, delivery: dict[str, str]) -> None: ...
@@ -209,6 +211,17 @@ class SqlAlertStore:
             rows = session.scalars(rows_query.order_by(AlertRow.seq.desc()).limit(limit).offset(offset)).all()
             items = [_to_alert(row) for row in rows]
             return AlertPage(total=total, count=len(items), items=items)
+
+        return self._run(action)
+
+    def count_by_severity(self, status: AlertStatus) -> dict[str, int]:
+        """How many alerts with this status there are for every severity, in ONE grouped query (the overview uses it)."""
+
+        def action(session: Session) -> dict[str, int]:
+            rows = session.execute(
+                select(AlertRow.severity, func.count()).where(AlertRow.status == status).group_by(AlertRow.severity)
+            ).all()
+            return {severity: int(count) for severity, count in rows}
 
         return self._run(action)
 

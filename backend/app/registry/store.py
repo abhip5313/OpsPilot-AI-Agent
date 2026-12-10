@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
 
-from sqlalchemy import Boolean, DateTime, String, create_engine, func, select
+from sqlalchemy import Boolean, DateTime, String, case, create_engine, func, select
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
@@ -71,6 +71,10 @@ class RegistryStore(Protocol):
     def update_application(self, application_id: str, data: ApplicationUpdate) -> Application | None: ...
 
     def find_by_repository(self, repository: str) -> list[Application]: ...
+
+    def count_applications(self) -> tuple[int, int]: ...
+
+    def count_clusters(self) -> int: ...
 
     def close(self) -> None: ...
 
@@ -361,6 +365,26 @@ class SqlRegistryStore:
                 .order_by(ApplicationRow.id)
             ).all()
             return [_to_application(row) for row in rows]
+
+        return self._run(action)
+
+    def count_applications(self) -> tuple[int, int]:
+        """(all applications, active applications) in ONE query (the overview uses it)."""
+
+        def action(session: Session) -> tuple[int, int]:
+            query = select(
+                func.count(), func.coalesce(func.sum(case((ApplicationRow.active.is_(True), 1), else_=0)), 0)
+            ).select_from(ApplicationRow)
+            total, active = session.execute(query).one()
+            return int(total), int(active)
+
+        return self._run(action)
+
+    def count_clusters(self) -> int:
+        """How many clusters are registered, in ONE query (the overview uses it)."""
+
+        def action(session: Session) -> int:
+            return int(session.scalar(select(func.count()).select_from(ClusterRow)) or 0)
 
         return self._run(action)
 

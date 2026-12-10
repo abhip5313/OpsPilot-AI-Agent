@@ -206,3 +206,10 @@ The generated kubeconfig lives in secrets/ and is git-ignored.
 - The pipeline uses three actions: actions/checkout, actions/upload-artifact and aquasecurity/trivy-action. Each one is pinned to a full commit SHA with a version comment. tests/unit/test_ci_workflow.py fails if another action is added, if one is referenced by a tag, if the workflow token gets more than read access, or if a gate stops failing the build. Adding an action is a decision: read its releases, pin the SHA, and add it to the list in the test.
 - The JSON reports are saved before the gates and kept for 14 days. They contain more than the gates act on (MEDIUM findings too). Treat them like the findings list: private repository, operator role in OpsPilot.
 - OpsPilot does not download artifacts from GitHub itself (that would need a GitHub token inside OpsPilot). A person downloads them and runs scripts/import-ci-reports.ps1, which accepts only plain *.json files with a safe name and a size under 20 MB.
+
+## Login in Docker and HTTPS (Step 55)
+
+- In the containers login is ON (deploy.env.example sets AUTH_ENABLED=true). The API refuses to start with login on and a JWT secret that is missing or too short. The secret and the first administrator password live only in deploy.env, which git ignores. Empty the bootstrap password after the first start.
+- The ports are published on 127.0.0.1 only, and the traffic between your browser and the containers is plain HTTP. That is acceptable on your own computer, because it never leaves it. Do NOT publish these ports on a network or the internet as they are: the password and the token would travel in clear text.
+- To use OpsPilot from another computer, put a reverse proxy with HTTPS in front (for example Caddy or nginx with a certificate), change CORS_ALLOWED_ORIGINS to the https address, rebuild the frontend with OPSPILOT_API_URL set to the https address, and keep the container ports on 127.0.0.1. Certificates and a public address are not part of this project.
+- scripts/smoke-compose.ps1 only checks that the protection works (401 without a token, a wrong password is refused). It does not test every endpoint.

@@ -75,6 +75,8 @@ class IncidentStore(Protocol):
         offset: int = 0,
     ) -> IncidentPage: ...
 
+    def count_by_status_and_severity(self) -> dict[tuple[str, str], int]: ...
+
     def update(self, incident_id: str, data: IncidentUpdate) -> Incident | None: ...
 
     def find_similar(
@@ -320,6 +322,17 @@ class SqlIncidentStore:
             rows = session.scalars(rows_query.order_by(IncidentRow.seq.desc()).limit(limit).offset(offset)).all()
             items = [_to_incident(row) for row in rows]
             return IncidentPage(total=total, count=len(items), items=items)
+
+        return self._run(action)
+
+    def count_by_status_and_severity(self) -> dict[tuple[str, str], int]:
+        """How many incidents there are for every (status, severity) pair, in ONE grouped query (the overview uses it)."""
+
+        def action(session: Session) -> dict[tuple[str, str], int]:
+            rows = session.execute(
+                select(IncidentRow.status, IncidentRow.severity, func.count()).group_by(IncidentRow.status, IncidentRow.severity)
+            ).all()
+            return {(status, severity): int(count) for status, severity, count in rows}
 
         return self._run(action)
 

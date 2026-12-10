@@ -165,3 +165,29 @@ Every CI run keeps the Trivy reports for 14 days. To see them on the Security pa
 3. Reload the Security page: ci-repo-fs.json, ci-image-backend.json and ci-image-frontend.json are listed next to repo-fs.json and so on.
 
 The reports name vulnerable packages of your system. Keep the repository private, or the artifacts of a public repository can be downloaded by anyone.
+
+## The whole stack in containers, with login (Step 55)
+
+Docker Desktop must be running. Everything below runs from the project folder in PowerShell.
+
+1. Create deploy.env (it holds secrets and is ignored by git: never commit it):
+
+        Copy-Item deploy.env.example deploy.env
+        python -c "import secrets; print(secrets.token_urlsafe(48))"
+
+   Open deploy.env and set AUTH_JWT_SECRET to that value, and AUTH_BOOTSTRAP_ADMIN_PASSWORD to a password of 12 or more characters that does not contain the user name (admin).
+2. Start it (the first build takes several minutes):
+
+        docker compose --profile app up -d --build
+        docker compose --profile app ps
+
+   backend, worker, frontend and redis should be running; backend and frontend show healthy after a minute.
+3. Check it (reads deploy.env, never prints the password):
+
+        .\scripts\smoke-compose.ps1
+
+4. Open http://127.0.0.1:8080 and log in as admin. The first administrator is created at the first start.
+5. After the first successful login empty AUTH_BOOTSTRAP_ADMIN_PASSWORD in deploy.env and restart: `docker compose --profile app up -d`. Create other users on the Settings page or with POST /api/v1/users, and change the admin password.
+
+The ports are bound to 127.0.0.1, so only your own computer can reach them. If the login page says it cannot reach the API, check CORS_ALLOWED_ORIGINS in deploy.env (exact origins) and the build argument OPSPILOT_API_URL.
+Stop it with `docker compose --profile app down` (the data stays in the volumes app-data and redis-data; add -v to delete it).

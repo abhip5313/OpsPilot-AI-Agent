@@ -37,7 +37,6 @@ RECENT_INCIDENTS = 5
 PAGE = 100
 MAX_ACTIVE_INCIDENTS_SCANNED = 500  # safety limit of the application list
 MAX_APPLICATIONS = 500
-MAX_CONSISTENCY_RETRIES = 3
 
 
 def _health(active_by_severity: SeverityCounts) -> HealthState:
@@ -88,44 +87,38 @@ class DashboardService:
         with self._lock:
             if self._cached is not None and self._clock() - self._cached_at < self._cache_seconds:
                 return self._cached
-            built = self._build_consistent_overview()
+            built = self._build_overview()
             self._cached = built
             self._cached_at = self._clock()
             return built
 
-    def _count_incidents(self, status: IncidentStatus, severity: str | None = None) -> int:
-        return self._incidents.list_incidents(status=status, severity=severity, limit=1).total
-
-    def _build_consistent_overview(self) -> Overview:
-        """The numbers come from separate queries, so a change in between can make them disagree (open + investigating
-        must equal the sum of the severities). Look again a few times; the last look is used even if it still disagrees."""
-        built = self._build_overview()
-        for _ in range(MAX_CONSISTENCY_RETRIES):
-            incidents = built.incidents
-            if incidents.active == incidents.active_by_severity.total:
-                break
-            built = self._build_overview()
-        return built
-
     def _build_overview(self) -> Overview:
-        open_count = self._count_incidents(IncidentStatus.OPEN)
-        investigating = self._count_incidents(IncidentStatus.INVESTIGATING)
-        resolved = self._count_incidents(IncidentStatus.RESOLVED)
+        """Seven SQL statements (39 before Step 55): every number is counted in the database with a grouped query. The
+        incident numbers all come from ONE query, so they can not disagree with each other."""
+        counts = self._incidents.count_by_status_and_severity()
+
+        def of_status(status: IncidentStatus) -> int:
+            return sum(count for (state, _), count in counts.items() if state == status.value)
+
+        open_count = of_status(IncidentStatus.OPEN)
+        investigating = of_status(IncidentStatus.INVESTIGATING)
+        resolved = of_status(IncidentStatus.RESOLVED)
 
         by_severity = SeverityCounts()
         for severity in SEVERITIES:
-            count = self._count_incidents(IncidentStatus.OPEN, severity) + self._count_incidents(
-                IncidentStatus.INVESTIGATING, severity
+            setattr(
+                by_severity,
+                severity,
+                counts.get((IncidentStatus.OPEN.value, severity), 0) + counts.get((IncidentStatus.INVESTIGATING.value, severity), 0),
             )
-            setattr(by_severity, severity, count)
 
+        new_by_severity = self._alerts.count_by_severity("new")
         new_alerts = SeverityCounts()
         for severity in SEVERITIES:
-            setattr(new_alerts, severity, self._alerts.list_alerts("new", severity, None, 1, 0).total)
+            setattr(new_alerts, severity, new_by_severity.get(severity, 0))
 
-        pending = self._approvals.list_approvals(status="pending", limit=1).total
-        applications_total = self._registry.list_applications(limit=1).total
-        applications_active = self._registry.list_applications(active_only=True, limit=1).total
+        pending = self._approvals.count_pending()
+        applications_total, applications_active = self._registry.count_applications()
         recent = self._incidents.list_incidents(limit=RECENT_INCIDENTS).items
 
         body = {
@@ -142,7 +135,7 @@ class DashboardService:
             "registry": RegistrySummary(
                 applications_total=applications_total,
                 applications_active=applications_active,
-                clusters=len(self._registry.list_clusters()),
+                clusters=self._registry.count_clusters(),
             ),
             "recent_incidents": recent,
         }
