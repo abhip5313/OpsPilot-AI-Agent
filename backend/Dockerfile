@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # OpsPilot AI backend (API and worker use the same image).
-FROM python:3.13-slim
+FROM python:3.15-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
