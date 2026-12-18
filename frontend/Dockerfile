@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # OpsPilot AI dashboard: build with Node, serve the static files with nginx (no Node at run time).
-FROM node:24-slim AS build
+FROM node:25-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
